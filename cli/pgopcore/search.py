@@ -18,7 +18,7 @@ from .source_paths import canonical, excluded_name, path_parts, protected_name
 
 
 # The six shipped acquisition files, pinned from the reviewed source rather than the local installation.
-CODE_SHA256 = "d3cb73792abc2b7a99a08e95bdc62fd5dfd348e24e7bda4123be2326748386cd"
+CODE_SHA256 = "1b9a2e810fbf7605e7f4d59e02e3257b1636490c70d4f2293130f27155885941"
 LINE_BREAK = re.compile(rb"\r\n|[\r\n]")
 NON_TEXT_BYTES = re.compile(rb"[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]")
 

@@ -25,21 +25,25 @@ RESERVED = frozenset(("authorized_keys", "appdata", "windows", "programdata", "p
 CREDENTIAL = re.compile(r"secret|credential|private[-_ ]?key|api[-_ ]?key|passwd|password|id_(rsa|ed25519|ecdsa|dsa)|token(?!iz(?:e|ation))")
 RESTRICTED_DATA = re.compile(r"(?:^|[^a-z0-9])(?:gold|holdout|datasets?|corpus|checkpoints?)(?:$|[^a-z])")
 
-def name_reason(name):
+def name_reason(name, *, directory=False):
     lower = name.casefold()
     # A compound dataset name is still protected. Ordinary Python symbols such as
     # golden_test.py are distinguished from collections, exports and their directories.
-    collection = (not lower.endswith(".py") and
+    collection = ((directory or not lower.endswith(".py")) and
                   (any(term in lower for term in ("dataset", "corpus", "checkpoint", "holdout", "gold"))
-                   or "." in lower and "model" in lower))
+                   or "." in lower and "model" in lower and (directory or lower != "model.md")))
     if (collection or lower in RESERVED or lower.startswith((".env", ".git")) and lower != ".github"
-            or CREDENTIAL.search(lower) or RESTRICTED_DATA.search(lower) or "answer_key" in lower):
+            or CREDENTIAL.search(lower) or "answer_key" in lower
+            or RESTRICTED_DATA.search(lower) and (directory or lower != "dataset_loader.py")):
         return "PROTECTED_NAME"
     if lower in GENERATED:
         return "GENERATED_DIRECTORY"
     if lower.startswith(".") and lower != ".github":
         return "HIDDEN_NAME"
     return None
+
+def excluded_file_path(parts):
+    return any(name_reason(part, directory=True) for part in parts[:-1]) or name_reason(parts[-1])
 
 def canonical(v):
     return json.dumps(v,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode('ascii')
@@ -85,7 +89,7 @@ def catalog(c,p):
         need(name.startswith(scope),'SOURCE_OUTSIDE_SCOPE')
         parts=name[len(scope):].split('/')
         need(len(parts)-1<=p['max_depth'],'SOURCE_DEPTH')
-        need(not any(name_reason(part) for part in name.split('/')),'SENSITIVE_PATH')
+        need(not excluded_file_path(name.split('/')),'SENSITIVE_PATH')
         names.append(name)
     need(names==sorted(names) and len(set(n.casefold() for n in names))==len(names),'SOURCE_ORDER_OR_COLLISION')
     return c

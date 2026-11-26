@@ -92,7 +92,7 @@ def configured_root(raw="."):
 
 
 def allowed_root(path, parts, profile):
-    if not parts or excluded_name(parts[-1]) or any(protected_name(p) for p in parts[:-1]):
+    if not parts or excluded_name(parts[-1], directory=True) or any(protected_name(p) for p in parts[:-1]):
         return False
     root = PureWindowsPath(path)
     profiles, home = profile
@@ -143,7 +143,7 @@ def profile_paths():
 
 def supported_path(root, relative, *, legacy=False):
     parts = io.relative(relative)
-    if any(excluded_name(part) for part in parts):
+    if contract.excluded_file_path(parts):
         raise io.SafeIOError("SENSITIVE_PATH")
     if len(root) + len(relative) + 1 > LIMITS["path_characters"]:
         raise io.SafeIOError("PATH_BUDGET")
@@ -269,8 +269,11 @@ def source_id(root, path):
 def withheld_legacy_path(path):
     """Recognize metadata 012 could register. This predicate never grants a source read."""
     parts = [part.casefold() for part in io.relative(path)]
-    if not any(excluded_name(p) for p in parts):
+    if not contract.excluded_file_path(parts):
         return False
+    # 013-B could register descendants of collection directories ending in .py.
+    if any(contract.name_reason(p, directory=True) and not contract.name_reason(p) for p in parts[:-1]):
+        return True
     historical_markers = ("__pycache__", ".git", "venv", "secret", "credential", "private_key",
                           "token", "dataset", "corpus", "model", "checkpoint", "gold", "holdout",
                           "passwd", "password", "private-key", "api-key", "apikey")
@@ -292,7 +295,7 @@ def validate_scan_summary(root, scan):
         reason = item["reason"]
         leaf_ok = (contract.name_reason(parts[-1]) == reason if reason == "GENERATED_DIRECTORY"
                    else reason in ("UNSUPPORTED_FORMAT", "HARDLINK") and not excluded_name(parts[-1]))
-        visible = leaf_ok and all(not excluded_name(part) for part in parts[:-1])
+        visible = leaf_ok and all(not excluded_name(part, directory=True) for part in parts[:-1])
         legacy = reason in ("HARDLINK", "UNSUPPORTED_FORMAT") and withheld_legacy_path(path)
         contract.need((visible or legacy) and len(root.path) + len(path) + 1 <= LIMITS["path_characters"],
                       "REGISTRY_EXCLUSION")
@@ -561,7 +564,7 @@ class Scan:
                 if exc.code in {"DISCOVERY_COOPERATIVE_TIMEOUT", "DISCOVERY_CANCELED"}:
                     return
                 continue
-            if reason := contract.name_reason(name):
+            if reason := contract.name_reason(name, directory=is_dir):
                 if reason == "GENERATED_DIRECTORY" and len(self.registry.root.path) + len(path) + 1 <= LIMITS["path_characters"]:
                     self.excluded_source(path, reason)
                 else:

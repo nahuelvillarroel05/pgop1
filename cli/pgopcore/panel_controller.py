@@ -260,7 +260,7 @@ class PanelController(Panel):
                         name = row["name"]
                         if not row["attributes"] & 16:
                             continue
-                        reason = ws.contract.name_reason(name)
+                        reason = ws.contract.name_reason(name, directory=True)
                         if row["attributes"] & ws.EXCLUDED_ATTRIBUTES or row["tag"]:
                             reason = "ATTRIBUTES_OR_REPARSE"
                         if reason:

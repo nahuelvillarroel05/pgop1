@@ -33,10 +33,10 @@ def canonical(drive, parts):
 
 
 def protected_name(name):
-    return contract.name_reason(name) in {"PROTECTED_NAME", "GENERATED_DIRECTORY"}
+    return contract.name_reason(name, directory=True) in {"PROTECTED_NAME", "GENERATED_DIRECTORY"}
 
 
-def excluded_name(name):
-    return contract.name_reason(name) is not None
+def excluded_name(name, *, directory=False):
+    return contract.name_reason(name, directory=directory) is not None
 
 

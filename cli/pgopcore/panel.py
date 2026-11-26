@@ -262,7 +262,7 @@ class Panel:
     def pick_scan_scope(self):
         raw = pathname(self.ask("Subcarpeta relativa dentro del proyecto (Enter para toda la carpeta):"))
         parts = tuple(ws.io.relative(raw.replace("\\", "/"))) if raw else ()
-        if len(parts) > ws.LIMITS["directories_deep"] or any(excluded_name(part) for part in parts):
+        if len(parts) > ws.LIMITS["directories_deep"] or any(excluded_name(part, directory=True) for part in parts):
             raise ws.WorkspaceError("SCAN_FOLDER_NOT_ALLOWED", "Elegí una subcarpeta visible, de hasta cinco niveles.")
         suffix = self.pick_suffix()
         name = self.ask("Texto en el nombre de archivo (Enter deja todos):").strip()

@@ -58,7 +58,7 @@ def schema_for(formats):
 def path(name, *, legacy=False):
     parts=IO.relative(name)
     C.need(len(name)<=1024 and len(parts)-1<=5,'PATH_BUDGET')
-    C.need(not any(C.name_reason(part) for part in parts),'SENSITIVE_PATH')
+    C.need(not C.excluded_file_path(parts),'SENSITIVE_PATH')
     fmt=Path(name).suffix
     C.need(fmt in (LEGACY_FORMATS if legacy else FORMATS),'UNSUPPORTED_FORMAT')
     return fmt

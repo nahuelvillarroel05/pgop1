@@ -65,7 +65,7 @@ def preview(root):
             pages -= len(trace)
         for row in rows:
             name = row["name"]
-            if reason := name_reason(name):
+            if reason := name_reason(name, directory=bool(row["attributes"] & 16)):
                 skipped[reason] += 1
                 continue
             if row["tag"] or row["attributes"] & ws.EXCLUDED_ATTRIBUTES:
