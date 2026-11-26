@@ -70,7 +70,12 @@ def observe(root, entry, binding, *, revoked=False, witness=None):
         exact, text = local.project_fragment(raw, breaks, source["path"], selector)
     except ws.WorkspaceError:
         return {**result, "state": INSUFFICIENT, "reason": "SELECTOR_UNAVAILABLE"}
-    if store.sha256_bytes(text.encode("utf8")) != original["projection_sha256"]:
+    body = text.encode("utf8")
+    if len(body) > local.MAX_FRAGMENT_BYTES:
+        return {**result, "state": INSUFFICIENT, "reason": "FRAGMENT_LIMIT"}
+    if state == VERIFIED and exact != original["selector"]:
+        return {**result, "state": INSUFFICIENT, "reason": "SELECTOR_MISMATCH"}
+    if store.sha256_bytes(body) != original["projection_sha256"]:
         return {**result, "state": INSUFFICIENT, "reason": "PROJECTION_MISMATCH"}
     return {**result, "state": state, "text": text, "current": {
         "source": current, "selector": exact, "projection_sha256": original["projection_sha256"]}}
@@ -97,6 +102,7 @@ def packet(project, parent, key, *, identity=None):
                     for e, binding in zip(entries, bindings, strict=True)]
             root.validate()
             return {"id": key, "name": record["name"], "references": rows,
+                    "original_evidence": "IMPORTED_UNAUTHENTICATED" if imported else "LOCAL_JOURNAL",
                     "atomic_multi_source_snapshot": False, "scope": "INDIVIDUAL_READ_INTERVALS"}
 
 def dispatch(args):

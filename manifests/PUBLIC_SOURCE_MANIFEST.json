@@ -64,23 +64,23 @@
     },
     {
       "path": "cli/pgopcore/context_local.py",
-      "bytes": 13795,
-      "sha256": "6a14534d22499dd5332caf7bd4e5f2e7a092f8b285cb1c2986fd6073547b2b7e"
+      "bytes": 14643,
+      "sha256": "b94da9ce75a9502eb9180bf2ce1325971b70c1a31c2d2d6435ad9bf845e215a8"
     },
     {
       "path": "cli/pgopcore/context_local_store.py",
-      "bytes": 13104,
-      "sha256": "d3e8d270cd47c809d6ccfb2d750aa99f006863b662ea8c8d705399b509cb91d3"
+      "bytes": 13172,
+      "sha256": "4d3cf73edc826936d049a001fb3c2acc982e401c04c1f1b03887eec4e8b7f2d6"
     },
     {
       "path": "cli/pgopcore/context_references.py",
-      "bytes": 4991,
-      "sha256": "aa4dd5e9d3aac0c87b8af1c8112952f540a09a08a68eec0394303f4ef9856293"
+      "bytes": 5371,
+      "sha256": "c471ab568d0ad0d609d5ea468dc0310342e62b4f4bec019bd279b7e6dbae7781"
     },
     {
       "path": "cli/pgopcore/context_transfer.py",
-      "bytes": 12393,
-      "sha256": "8f282bd814a3446f64004ac008b98b748c2d1829429731053782d68bcb04b820"
+      "bytes": 15158,
+      "sha256": "0111ddeca90d7b2754b4590e3228bfe4f976ce6f279ea06acb1c75b93385fb1d"
     },
     {
       "path": "cli/pgopcore/literal_projection.py",
@@ -94,8 +94,8 @@
     },
     {
       "path": "cli/pgopcore/panel_controller.py",
-      "bytes": 26737,
-      "sha256": "e8ac183ade114288c3eed48da037778bee33e2aa5deae8c7e9636d7898fcc48c"
+      "bytes": 26861,
+      "sha256": "c5811b7ea74a2747a945f5a01f2d75a812349da243d9ad57219f62031bffdcda"
     },
     {
       "path": "cli/pgopcore/panel_messages.py",
@@ -556,6 +556,11 @@
       "path": "runtime/public_profile/run012/HISTORICAL_MANIFEST.json",
       "bytes": 930,
       "sha256": "d1f86755b9acd605cf9461a2ffc6df404580f452306c71fcf1cc1e369386445c"
+    },
+    {
+      "path": "tests/test_context_references.py",
+      "bytes": 1252,
+      "sha256": "56a2c412a789f893c28eb2a7dceaac4d9b8336bd8b69d885e8957df6c84ed2b3"
     },
     {
       "path": "tests/test_distribution_audit.py",

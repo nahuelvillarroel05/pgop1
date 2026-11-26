@@ -372,12 +372,13 @@ class PanelController(Panel):
                     raise
                 records = []
             if by_reference:
-                from .context_transfer import Imports
+                from .context_transfer import Imports, native_revocations
                 from . import context_local_store as store
                 with guarded_project(self.path, self.identity) as (root, _):
                     try:
                         with store.open_store(parent, root, engine_type=Imports) as engine:
-                            records.extend(engine.query(context.project_binding(root)))
+                            records.extend(engine.list_bindings(context.project_binding(root),
+                                                               native_revocations(root,parent)))
                     except ws.WorkspaceError as exc:
                         if exc.code != "STORE_NOT_FOUND":
                             raise

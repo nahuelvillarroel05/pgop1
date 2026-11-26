@@ -254,6 +254,16 @@ def dispatch(args):
 
 def human(payload):
     data = payload["data"]
+    if "package_sha256" in data and "confirm" in data:
+        paths = [f'{path} · {"identidad disponible" if identity else "sin vinculación física"}'
+                 for path, identity in zip(data["paths"],data["bindings"],strict=True)]
+        revoked = ", ".join(data["reported_revocations"]) or "ninguna declarada en el linaje"
+        return "\n".join([data["name"], "Proyecto · "+data["project"]["path"],
+                          "Almacén · "+data["destination"], "Origen declarado · "+data["origin_id"],
+                          "SHA-256 del paquete · "+data["package_sha256"],
+                          "Autenticidad externa sin verificar", *paths, "Revocaciones · "+revoked,
+                          "Versión revocada · "+("sí" if data["revoked"] else "no"),
+                          "Confirmación · "+data["confirm"]])
     if "references" in data:
         rows = data["references"]
         summary = "\n".join(f'{r["path"]} · {r["state"]}' for r in rows)

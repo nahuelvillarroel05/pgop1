@@ -255,10 +255,13 @@ class Engine:
                      "extractor_code_sha256": code_sha256})
         return {"id": key, "duplicate": False, "supersedes": previous}
 
+    def is_revoked(self, key):
+        return key in self.revoked
+
     def query(self, project, fragment=""):
         return [{"id": record["id"], "name": record["name"], "stored_at": record["stored_at"],
                  "supersedes": record["supersedes"],
-                 "state": "REVOKED" if record["id"] in self.revoked else "PENDING_SOURCE_CHECK"}
+                 "state": "REVOKED" if self.is_revoked(record["id"]) else "PENDING_SOURCE_CHECK"}
                 for record in reversed(tuple(self.records.values()))
                 if record["project"] == project and fragment.casefold() in record["name"].casefold()]
 
