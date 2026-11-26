@@ -266,6 +266,19 @@ def source_id(root, path):
     return "src-" + contract.digest(contract.canonical([list(root.ids[-1]), path.lower()]))[:32]
 
 
+def withheld_legacy_path(path):
+    """Recognize metadata 012 could register. This predicate never grants a source read."""
+    parts = [part.casefold() for part in io.relative(path)]
+    if not any(excluded_name(p) for p in parts):
+        return False
+    historical_markers = ("__pycache__", ".git", "venv", "secret", "credential", "private_key",
+                          "token", "dataset", "corpus", "model", "checkpoint", "gold", "holdout",
+                          "passwd", "password", "private-key", "api-key", "apikey")
+    historical_names = contract.GENERATED | contract.RESERVED | {"packages"}
+    return not any(p.startswith(".") or p in historical_names or
+                   any(marker in p for marker in historical_markers) for p in parts)
+
+
 def validate_scan_summary(root, scan):
     required = {"partial", "reasons", "excluded"}
     contract.need(type(scan) is dict and required <= scan.keys() <= required | {"excluded_paths"}, "REGISTRY_SCAN")
@@ -279,8 +292,10 @@ def validate_scan_summary(root, scan):
         reason = item["reason"]
         leaf_ok = (contract.name_reason(parts[-1]) == reason if reason == "GENERATED_DIRECTORY"
                    else reason in ("UNSUPPORTED_FORMAT", "HARDLINK") and not excluded_name(parts[-1]))
-        contract.need(leaf_ok and len(root.path) + len(path) + 1 <= LIMITS["path_characters"]
-                      and all(not excluded_name(part) for part in parts[:-1]), "REGISTRY_EXCLUSION")
+        visible = leaf_ok and all(not excluded_name(part) for part in parts[:-1])
+        legacy = reason in ("HARDLINK", "UNSUPPORTED_FORMAT") and withheld_legacy_path(path)
+        contract.need((visible or legacy) and len(root.path) + len(path) + 1 <= LIMITS["path_characters"],
+                      "REGISTRY_EXCLUSION")
     for name in ("reasons", "excluded"):
         counts = scan[name]
         contract.need(type(counts) is dict and len(counts) <= 64 and all(
@@ -301,7 +316,12 @@ def validate_registry(root, value):
             "path", "id", "sha256", "bytes", "identity", "times", "captured_at", "status", "policy",
         }, "REGISTRY_ROW")
         path = row["path"]
-        fmt = supported_path(root.path, path)
+        if withheld_legacy_path(path):
+            fmt = PureWindowsPath(path).suffix
+            contract.need(fmt in text.FORMATS and len(io.relative(path))-1 <= LIMITS["directories_deep"]
+                          and len(root.path)+len(path)+1 <= LIMITS["path_characters"], "REGISTRY_PATH")
+        else:
+            fmt = supported_path(root.path, path)
         contract.need(row["id"] == source_id(root, path) and path.lower() not in paths, "REGISTRY_PATH")
         contract.need(type(row["bytes"]) is int and 0 <= row["bytes"] <= LIMITS["source_bytes"]
                       and contract.hash_value(row["sha256"]), "REGISTRY_BYTES")
@@ -328,6 +348,7 @@ class Registry:
         self.root, self.journal, self.reports = root, journal, reports
         self.revision, self.entries = 0, 0
         self.value = empty_registry()
+        self.withheld = []
 
     def load(self):
         try:
@@ -361,16 +382,30 @@ class Registry:
                     raw = read_bytes(self.journal, f"draft-{suffix}.json", STATE_BYTES)
                 if contract.digest(raw) != sha:
                     raise state_error()
-                self.value = contract.strict(raw)
-                validate_registry(self.root, self.value)
+                stored = contract.strict(raw)
+                validate_registry(self.root, stored)
+                self.project_visible(stored)
         except (ValueError, FileNotFoundError, RecursionError, TypeError, OverflowError) as exc:
             if isinstance(exc, io.SafeIOError) and exc.winerror in (5, 32, 33):
                 raise
             raise state_error() from exc
 
+    def project_visible(self, stored):
+        self.withheld = [r for r in stored["rows"] if withheld_legacy_path(r["path"])]
+        scan = dict(stored["scan"])
+        scan["excluded"] = dict(scan["excluded"])
+        if self.withheld:
+            scan["excluded"]["WITHHELD_REGISTRY_ROWS"] = len(self.withheld)
+        if "excluded_paths" in scan:
+            scan["excluded_paths"] = [item for item in scan["excluded_paths"]
+                                      if not withheld_legacy_path(item["path"])]
+        self.value = {**stored, "scan":scan, "rows":[r for r in stored["rows"] if r not in self.withheld]}
+
     def save(self, value):
         if self.entries + 2 > LIMITS["journal_entries"]:
             raise WorkspaceError("JOURNAL_LIMIT", "El diario alcanzó su límite. Conservá este espacio y usá otro para nuevas altas.", 3)
+        if self.withheld:
+            value = {**value, "rows":sorted(value["rows"] + self.withheld, key=lambda r:r["path"])}
         validate_registry(self.root, value)
         suffix = uuid4().hex
         body = contract.canonical(value)
@@ -381,7 +416,7 @@ class Registry:
             self.root.validate()
             with child(self.journal, name, create=True):
                 pass
-        self.value = value
+        self.project_visible(value)
         self.revision += 1
         self.entries += 2
 
@@ -474,7 +509,7 @@ class Scan:
         self.approved, self.candidate_metadata = approved, {}
         self.cancel = cancel
         self.rows = {row["path"].lower(): row for row in registry.value["rows"]}
-        active = [row for row in self.rows.values() if row["status"] == "REGISTERED"]
+        active = [row for row in [*self.rows.values(), *registry.withheld] if row["status"] == "REGISTERED"]
         self.active_bytes = sum(row["bytes"] for row in active)
         self.identities = {tuple(row["identity"]): row["path"].lower() for row in active}
         self.deadline = time.monotonic() + LIMITS["cooperative_seconds"]
@@ -574,7 +609,7 @@ class Scan:
                 if meta.size > LIMITS["source_bytes"]:
                     self.reasons["SOURCE_LIMIT"] += 1
                     return
-                if not existing and len(self.rows) == LIMITS["registered_rows"]:
+                if not existing and len(self.rows) + len(self.registry.withheld) >= LIMITS["registered_rows"]:
                     self.reasons["REGISTRY_LIMIT"] += 1
                     return
                 previous_size = existing["bytes"] if existing else 0

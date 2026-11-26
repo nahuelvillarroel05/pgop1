@@ -204,8 +204,8 @@
     },
     {
       "path": "cli/pgopcore/workspace.py",
-      "bytes": 29930,
-      "sha256": "08698b8359020c0c4ec789f0a7050e0979739cf0e973363c7d51867a178e8f4d"
+      "bytes": 32005,
+      "sha256": "4ceb74411d800ad562dc4bd8c290e7ca648aa17e3c47bfab26c971199a57c3c0"
     },
     {
       "path": "cli/pgopcore/workspace_cli.py",
@@ -289,8 +289,8 @@
     },
     {
       "path": "docs/WORKSPACE_CONTRACT.md",
-      "bytes": 12357,
-      "sha256": "3d92d4c1ba8dce3e5e624268e4d1b3ea898df585a02b66a76c84068907d17bf9"
+      "bytes": 12684,
+      "sha256": "1ff12f7cc85d56ee456dc62946ed477bdacfe5a3ed2efaf5b154de505d7423bd"
     },
     {
       "path": "examples/engineering-synthetic/README.md",
