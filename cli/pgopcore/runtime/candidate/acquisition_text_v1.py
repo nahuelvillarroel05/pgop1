@@ -65,7 +65,7 @@ def path(name, *, legacy=False):
 
 def authenticate(catalog_raw,policy_raw,grant_raw,authority):
     C.need(type(authority) is Authority,'EXTERNAL_AUTHORITY_REQUIRED')
-    IO.component(authority.root_id);IO.absolute(authority.source_root)
+    IO.component(authority.root_id);C.source_root_components(authority.source_root)
     p=pinned(policy_raw,authority.policy_sha256)
     C.need(type(p) is dict and set(p)=={'schema','root_id','source_root','root_identity','scope','enabled','formats','deny_prefixes','deny_exact','allow_exact'},'POLICY_SCHEMA')
     C.need(p['root_id']==authority.root_id and p['source_root']==authority.source_root,'ROOT_AUTHORITY')

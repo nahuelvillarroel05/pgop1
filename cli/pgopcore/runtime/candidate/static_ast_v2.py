@@ -211,6 +211,32 @@ def _source_coordinates(raw):
     return span, declaration
 
 
+def _written_import(raw, bounds, node):
+    """Recover source spelling; the CPython AST normalizes identifiers to NFKC."""
+    statement = raw[slice(*bounds)].decode("utf-8")
+    words = [t.string for t in tokenize.generate_tokens(io.StringIO(statement, newline=None).readline)
+             if t.type in {tokenize.NAME, tokenize.OP} and t.string not in {"(", ")"}]
+    boundary = words.index("import")
+    module = "".join(words[1:boundary]).lstrip(".") if isinstance(node, ast.ImportFrom) else None
+    groups = [[]]
+    for word in words[boundary+1:]:
+        if word == ",":
+            groups.append([])
+        else:
+            groups[-1].append(word)
+    aliases = []
+    for group in filter(None,groups):
+        end = group.index("as") if "as" in group else len(group)
+        aliases.append({"name":"".join(group[:end]), "asname":group[-1] if end < len(group) else None})
+    normalized = lambda name: unicodedata.normalize("NFKC",name) if name is not None else None
+    expected_module = (node.module or "") if isinstance(node, ast.ImportFrom) else None
+    if normalized(module) != expected_module:
+        raise ValueError("IMPORT_COORDINATES")
+    if [(normalized(a["name"]),normalized(a["asname"])) for a in aliases] != [(a.name,a.asname) for a in node.names]:
+        raise ValueError("IMPORT_COORDINATES")
+    return module,aliases
+
+
 def _unique_module_functions(records, tree):
     # Overapproximate every lexical binding anywhere in the file. This can abstain
     # on unrelated scopes but avoids assigning a shadowed name to a declaration.
@@ -236,7 +262,7 @@ def _unique_module_functions(records, tree):
         for name in names:
             bindings[name] = bindings.get(name, 0) + 1
     return {n.name for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef))
-            and bindings[n.name] == 1 and not n.decorator_list}
+            and bindings[n.name] == 1 and not n.decorator_list and not n.name.startswith("__")}
 
 
 def _analyze(raw, path, sha, budgets, structural=False):
@@ -340,8 +366,22 @@ def _analyze(raw, path, sha, budgets, structural=False):
                               'resolution': 'AMBIGUOUS' if any(a.name == '*' for a in node.names) else 'UNRESOLVED',
                               'reason': 'NO_IMPORT_RESOLUTION_OR_EXECUTION'})
             if structural:
-                relations[-1].update(statement_span=span(node), conditional=conditional,
-                                     alias_spans=[span(alias) for alias in node.names])
+                bounds = span(node)
+                relation = relations[-1]
+                original_module = (node.module or "") if isinstance(node, ast.ImportFrom) else None
+                written_module = relation["module"] or ("" if original_module == "" else None)
+                written_aliases = relation["aliases"]
+                different = False
+                if not raw[slice(*bounds)].isascii():
+                    written_module, written_aliases = _written_import(raw,bounds,node)
+                    if len(written_module or "") > 120 or any(
+                            len(a["name"]) > 120 or len(a["asname"] or "") > 120 for a in written_aliases):
+                        raise ValueError("IMPORT_NAME_LIMIT")
+                    different = (written_module != original_module
+                                 or written_aliases != relation["aliases"])
+                relation.update(statement_span=bounds, conditional=conditional, module=written_module,
+                                aliases=written_aliases, spelling_differs=different,
+                                alias_spans=[span(alias) for alias in node.names])
         elif isinstance(node, ast.Call):
             relations.append({**fact, 'kind': 'calls', 'expression': _expression(node.func),
                               'resolution': 'UNRESOLVED' if isinstance(node.func, ast.Name) and node.func.id != 'getattr' else 'AMBIGUOUS',

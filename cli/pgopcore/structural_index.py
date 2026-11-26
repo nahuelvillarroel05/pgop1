@@ -38,12 +38,16 @@ def project_facts(report, module):
                              "qualified":name(d), "parent":name(parent),
                              "logical_id":v2.digest(v2.canonical([report["source"]["path"],module,
                                  [(s["node"],s["name"]) for s in d["scope_chain"]],d["node"],d["name"]]))})
+    omitted = {u["id"]:{"node":u["node"],"qualified":name(u),"parent_id":u["parent_id"],
+                       "status":u["own_status"]} for u in units.values() if u["own_status"] != "COMPLETE"}
     relations = []
     for r in report["relations"]:
         row = {k:v for k,v in r.items() if k not in ("rule_version","scope")}
         row["scope"] = name(units[r["scope_id"]])
         if r["kind"] == "imports" and r["level"] and r["module"] is None:
             row["module"] = ""
+        if row.get("to_id") in omitted or row.get("from_id") in omitted:
+            row.update(resolution="UNRESOLVED",reason="ENDPOINT_UNIT_INCOMPLETE")
         relations.append(row)
     coverage = dict(report["AST_COVERAGE"])
     # V2 can redact long identifiers. A masked name cannot support a negative lookup.
@@ -52,7 +56,7 @@ def project_facts(report, module):
             a["name"] == "WITHHELD" or a["asname"] == "WITHHELD" for a in r["aliases"])) for r in relations):
         coverage["status"] = "WITHHELD_IDENTIFIER"
     return {"module":module, "module_id":next((u["id"] for u in units.values() if u["parent_id"] is None),None),
-            "coverage":coverage, "declarations":declarations, "relations":relations}
+            "coverage":coverage, "declarations":declarations, "omitted_units":omitted, "relations":relations}
 
 
 def resolve_imports(files, paths, *, partial_catalog=False):
@@ -77,6 +81,8 @@ def resolve_imports(files, paths, *, partial_catalog=False):
                 state, reason, target = "UNRESOLVED", "MODULE_OUTSIDE_REGISTERED_GRAPH", None
                 if level > len(package):
                     reason = "RELATIVE_BEYOND_PACKAGE"
+                elif r.get("spelling_differs"):
+                    reason = "NORMALIZED_IMPORT_SPELLING"
                 elif r["conditional"] or any(a["name"] == "*" for a in r["aliases"]):
                     state, reason = "AMBIGUOUS", "CONDITIONAL_OR_STAR"
                 elif any(len(candidates.get(".".join(chain[:i]), [])) > 1 for i in range(1,len(chain)+1)):
@@ -200,9 +206,22 @@ class Session:
                         used += size
                         files[p] = facts
                 resolve_imports(files,rows,partial_catalog=bool((reg.value["scan"] or {}).get("partial")))
-                return {"scope":"INDIVIDUALLY_REVALIDATED_REGISTERED_PYTHON","registry_revision":reg.revision,
+                result = {"scope":"INDIVIDUALLY_REVALIDATED_REGISTERED_PYTHON","registry_revision":reg.revision,
                         "registry_scan":reg.value["scan"],"files":files,"captures":captures,"stats":stats,
                         "cache_bytes":sum(len(v[1]) for v in self.cache.values())}
+                # Include import resolution, capture envelopes and the newline in the final bound.
+                # Preserve all capture statuses when withholding large per-file projections.
+                size = len(v2.canonical(result)) + 1
+                if size > INDEX_OUTPUT:
+                    for name in reversed(list(files)):
+                        size -= len(v2.canonical(files.pop(name)))
+                        captures[name]["projection"] = "OMITTED_OUTPUT_LIMIT"
+                        size += len('"projection":"OMITTED_OUTPUT_LIMIT",')
+                        if size <= INDEX_OUTPUT:
+                            break
+                    if len(v2.canonical(result)) + 1 > INDEX_OUTPUT:
+                        raise ValueError("INDEX_ENVELOPE_LIMIT")
+                return result
         except ERRORS as exc:
             self.cache.clear()
             absent["coverage"] = {"status":ws.classify(exc)["code"]}

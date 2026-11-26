@@ -248,7 +248,7 @@
       "source_sha256": "f363824cb25f872d00056b59839f0a1d3312c0b92180480bac7b99204177f581",
       "license": "Apache-2.0",
       "transformation": "Bind expanded text admissions to v2 and check visible NTFS metadata in explicit file acquisition.; 013-B candidate adaptation; 013-C candidate adaptation",
-      "current_sha256": "91eaed7bc53457d35e68fdf67d9df84a7e43cd571a4bb56d1bb8b57122d5b7b3",
+      "current_sha256": "e94b38182b4762a9b23589f130e26d0b6c6d2cd4558a6187958df7b17aa3caed",
       "previous_commit": "3fb47d5f7e8ce70b81fe00944089618822ae1db4",
       "previous_sha256": "624e43374501c679fc7a7e026fc7b5301236b43b0241f8ae92cd859d748af5a8"
     },
@@ -476,7 +476,7 @@
       "source_sha256": "a25f8a66a394a9bad2640d654325eace538090bd88fef9c5a4dbb198f9961dfc",
       "license": "Apache-2.0",
       "transformation": "013-B source admission or hash-pinned dependency profile; 013-C candidate adaptation",
-      "current_sha256": "6a428b3eeb9104dcad94db791f1deae260ec33347e1b784a714960e501515be4"
+      "current_sha256": "1aa74e5b737917abe8b6d882b7b2bde52e8b7fee636eebe964b98ccb4b25f0b0"
     },
     {
       "path": "cli/pgopcore/runtime/candidate/static_ast_v2.py",
@@ -487,7 +487,7 @@
       "source_sha256": "1e991a18f324d2c8d2f9f81dd446afc299b4d5a3519c8024caa5cd55175ade56",
       "transformation": "013-C candidate adaptation",
       "license": "Apache-2.0",
-      "current_sha256": "48d9e555dd55c1c183b18e7809ba1a9a5185fa939e28f48e71bdc1d18653d81c"
+      "current_sha256": "35c73bfa5170a33e57eae7d63b057f06c9d787645eb6a45608e57a3e701c135c"
     }
   ],
   "context_local_derivation": {

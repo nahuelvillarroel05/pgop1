@@ -1,7 +1,7 @@
 """Experimental deterministic predicates over one admitted AST V2 capture."""
 from .runtime.candidate import static_ast_v2 as ast_v2
 
-EXTRACTOR = "pgop.structural.ast-v2.1"
+EXTRACTOR = "pgop.structural.ast-v2.2"
 UNKNOWN = "INSUFFICIENT_EVIDENCE"
 
 

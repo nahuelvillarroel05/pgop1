@@ -42,6 +42,12 @@ def name_reason(name, *, directory=False):
         return "HIDDEN_NAME"
     return None
 
+def source_root_components(path):
+    drive, parts = absolute(path)
+    need(not any(name_reason(part, directory=True) in ("PROTECTED_NAME", "GENERATED_DIRECTORY")
+                 for part in parts), "SENSITIVE_PATH")
+    return drive, parts
+
 def excluded_file_path(parts):
     return any(name_reason(part, directory=True) for part in parts[:-1]) or name_reason(parts[-1])
 
@@ -73,7 +79,7 @@ def source_path(name):
 def catalog(c,p):
     need(isinstance(c,dict) and set(c)=={'schema','source_root','scope','package_root','sources'},'CATALOG_SCHEMA')
     need(c['schema']=='pgop1.selection-catalog.v1','CATALOG_SCHEMA')
-    absolute(c['source_root'])
+    source_root_components(c['source_root'])
     for field in ('scope','package_root'):
         if c[field]!='.':
             relative(c[field]);need(all(n.isidentifier() for n in c[field].split('/')),'CATALOG_SCOPE')
