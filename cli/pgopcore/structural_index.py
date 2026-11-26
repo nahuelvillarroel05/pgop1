@@ -7,6 +7,7 @@ import json
 import sys
 import time
 from collections import defaultdict
+from contextlib import contextmanager
 from pathlib import PurePosixPath
 
 from . import panel_views, workspace as ws, workspace_search
@@ -106,11 +107,29 @@ def resolve_imports(files, paths, *, partial_catalog=False):
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, *, start=None):
         self.cache = {}
         self.authority = None
+        self.start = start
 
-    def source(self, registry, row, budgets, stats):
+    @contextmanager
+    def registry(self):
+        if not ws.search.code_matches():
+            raise ValueError("CODE_CHANGED")
+        with ws.discover(start=self.start or ".") as reg:
+            authority = [reg.root.path, list(reg.root.ids[-1]), list(reg.journal.ids[-1])]
+            if self.authority != authority:
+                self.cache.clear()
+                if self.start is not None and self.authority is not None:
+                    raise ValueError("SESSION_AUTHORITY_CHANGED")
+                self.authority = authority
+            rows = {r["path"]: r for r in reg.value["rows"]
+                    if r["status"] == "REGISTERED" and r["path"].endswith(".py")}
+            for expired in self.cache.keys() - rows.keys():
+                del self.cache[expired]
+            yield reg, rows
+
+    def source(self, registry, row, budgets, stats, *, deadline=None):
         path = row["path"]
         module = module_name(path)
         facts = raw = None
@@ -120,6 +139,8 @@ class Session:
         try:
             if not module:
                 raise ValueError("UNSUPPORTED_MODULE_PATH")
+            if "acquisitions" in stats:
+                stats["acquisitions"] += 1
             _, raw, _ = workspace_search.capture_file(registry.root,path,row=row)
             panel_views.guard(raw,path)
             sha = v2.digest(raw)
@@ -135,8 +156,11 @@ class Session:
                 facts = json.loads(entry[1])
             else:
                 self.cache.pop(path,None)
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    raise ValueError("DEADLINE_EXCEEDED")
                 stats["parsed"] += 1
-                report = v2.analyze_captured(raw,path,sha,budgets=budgets,structural=True)
+                report = v2.analyze_captured(raw,path,sha,budgets=budgets,structural=True,timeout=remaining)
                 facts = project_facts(report,module)
                 encoded = v2.canonical(facts)
                 if len(encoded) > FILE_OUTPUT:
@@ -170,16 +194,7 @@ class Session:
                   "extractor":EXTRACTOR,"grammar":GRAMMAR,"scope":"ONE_REGISTERED_FILE",
                   "budgets":budgets,"coverage":{"status":"SOURCE_UNAVAILABLE"}}
         try:
-            if not ws.search.code_matches():
-                raise ValueError("CODE_CHANGED")
-            with ws.discover() as reg:
-                authority = [reg.root.path,list(reg.root.ids[-1]),list(reg.journal.ids[-1])]
-                if self.authority != authority:
-                    self.cache.clear()
-                    self.authority = authority
-                rows = {r["path"]:r for r in reg.value["rows"] if r["status"]=="REGISTERED" and r["path"].endswith(".py")}
-                for expired in self.cache.keys() - rows.keys():
-                    del self.cache[expired]
+            with self.registry() as (reg, rows):
                 if claim_op:
                     if path not in rows:
                         return verify(request.get("claim"),None,None,absent)
@@ -237,9 +252,7 @@ def unique_fields(pairs):
     return result
 
 
-def main():
-    session = Session()
-    stream = sys.stdin.buffer
+def serve(stream, output, session):
     while line := stream.readline(16385):
         try:
             if len(line) > 16384:
@@ -249,7 +262,17 @@ def main():
             result = session.run(json.loads(line,object_pairs_hook=unique_fields))
         except (ValueError, TypeError, RecursionError, OSError, ws.WorkspaceError):
             result = {"error":"INVALID_OR_UNAVAILABLE_REQUEST"}
-        print(v2.canonical(result).decode("ascii"),flush=True)
+        output.write(v2.canonical(result) + b"\n")
+        output.flush()
+        if session.closed:
+            break
+
+
+def main():
+    # Keep the historical module as the JSONL entry point.
+    from .agent_session import AgentSession
+    with AgentSession() as session:
+        serve(sys.stdin.buffer, sys.stdout.buffer, session)
 
 
 if __name__ == "__main__":

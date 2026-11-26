@@ -412,9 +412,10 @@ def analyze_source(source_root, relative_path, expected_sha256, *, budgets=None)
     return analyze_captured(raw, relative_path, expected_sha256, budgets=budgets)
 
 
-def analyze_captured(raw, relative_path, expected_sha256, *, budgets=None, structural=False):
+def analyze_captured(raw, relative_path, expected_sha256, *, budgets=None, structural=False, timeout=None):
     """Analyze immutable supplied bytes; no source pathname admission is implied."""
     budgets = _budgets(budgets)
+    worker_timeout = budgets["timeout_seconds"] if timeout is None else min(budgets["timeout_seconds"], timeout)
     path_parts(relative_path)
     if type(raw) is not bytes or len(raw) > budgets['bytes'] or digest(raw) != expected_sha256:
         raise AdmissionError('INVALID_CAPTURED_BYTES')
@@ -427,7 +428,7 @@ def analyze_captured(raw, relative_path, expected_sha256, *, budgets=None, struc
         try:
             proc = subprocess.run([sys.executable, '-I', str(Path(__file__).absolute()), '--worker'],
                                   input=payload, stdout=output, stderr=errors,
-                                  timeout=budgets['timeout_seconds'], check=False)
+                                  timeout=worker_timeout, check=False)
             output.seek(0)
             if proc.returncode == 0:
                 result = _read_transport(output, budgets)

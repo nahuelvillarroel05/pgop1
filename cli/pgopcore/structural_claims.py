@@ -37,12 +37,14 @@ def predicate(claim):
     return set(claim) == fields
 
 
-def verify(claim, facts, raw, envelope):
+def verify(claim, facts, raw, envelope, *, candidates=0):
     """Only the acquiring service supplies facts and source bytes."""
-    def result(verdict, reason, spans=()):
+    def result(verdict, reason, spans=(), candidate_count=None):
         evidence = [{"role":role,"start":start,"end":end,"sha256":ast_v2.digest(raw[start:end])}
                     for role,(start,end) in spans]
         row = {**envelope, "claim":claim, "verdict":verdict, "reason":reason, "evidence":evidence}
+        if candidate_count is not None:
+            row["candidate_count"] = candidate_count
         return {**row, "evidence_sha256":ast_v2.digest(ast_v2.canonical(row))}
     if not predicate(claim):
         return result(UNKNOWN,"UNSUPPORTED_PREDICATE")
@@ -74,6 +76,10 @@ def verify(claim, facts, raw, envelope):
         if "start" in claim:
             matches = [d for d in matches if d["identifier_span"] == [claim["start"],claim["end"]]]
         if len(matches) > 1:
+            if candidates and all(d["identifier_span"] is not None for d in matches[:candidates]):
+                return result(UNKNOWN, "MULTIPLE_DECLARATIONS",
+                              [("candidate_identifier", d["identifier_span"]) for d in matches[:candidates]],
+                              candidate_count=len(matches))
             return result(UNKNOWN,"MULTIPLE_DECLARATIONS")
         if matches:
             hit = matches[0]

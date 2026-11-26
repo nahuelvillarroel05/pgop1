@@ -220,8 +220,8 @@ def reject_initialized_ancestor(root, installed):
 
 
 @contextmanager
-def discover(*, write=False, optional=False, load_journal=True):
-    with project() as (cwd, installed):
+def discover(*, write=False, optional=False, load_journal=True, start="."):
+    with project(start) as (cwd, installed):
         for root in ancestor_roots(cwd, installed, 0):
             with open_registry(root, write=write, optional=True, load_journal=load_journal) as registry:
                 if registry is not None:

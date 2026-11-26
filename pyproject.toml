@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pgopcore"
-version = "0.1.0a13.dev4"
+version = "0.1.0a13.dev5"
 description = "Terminal para buscar y comprobar fuentes de espacios de trabajo locales"
 readme = "README.md"
 requires-python = ">=3.14"

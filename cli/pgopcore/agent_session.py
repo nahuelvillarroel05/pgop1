@@ -1,0 +1,228 @@
+"""Session-scoped, read-only Agent Interface over registered Python sources."""
+from collections import Counter, OrderedDict, defaultdict
+import json
+from pathlib import Path
+from threading import Lock
+import time
+from uuid import uuid4
+
+from . import panel_views, workspace_search
+from .structural_claims import UNKNOWN, predicate, verify
+from .structural_index import ERRORS, Session, v2
+
+LIMITS = {
+    "claims": 16, "files": 8, "input_bytes": 16384, "source_bytes": 1048576,
+    "seconds": 8, "output_bytes": 65536, "candidates_per_claim": 8,
+    "receipt_bytes": 524288, "receipts": 32,
+}
+
+
+def short_id(value, limit=64):
+    return (isinstance(value, str) and 0 < len(value) <= limit and value.isascii()
+            and all(c.isalnum() or c in "-_." for c in value))
+
+
+class AgentSession:
+    """Pin the starting directory and the first admitted root/journal identity."""
+
+    def __init__(self, root=None):
+        self.engine = Session(start=str(Path.cwd() if root is None else Path(root).absolute()))
+        self.session_id = uuid4().hex
+        self.closed = False
+        self._lock = Lock()
+        self._receipts = OrderedDict()
+        self._stats = Counter(acquisitions=0, source_bytes=0, parsed=0, reused=0, batches=0)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        with self._lock:
+            self._close()
+
+    def _close(self):
+        self.closed = True
+        self.engine.cache.clear()
+        self._receipts.clear()
+
+    def run(self, request, *, cancelled=None):
+        if not isinstance(request, dict):
+            return {"error": "INVALID_REQUEST"}
+        meta = {}
+        if "request_id" in request:
+            if not short_id(request["request_id"]):
+                return {"error": "INVALID_REQUEST_ID"}
+            meta["request_id"] = request["request_id"]
+        if not self._lock.acquire(blocking=False):
+            return {**meta, "error": "SESSION_BUSY"}
+        try:
+            if self.closed:
+                return {**meta, "error": "SESSION_CLOSED"}
+            if len(v2.canonical(request)) + 1 > LIMITS["input_bytes"]:
+                return {**meta, "error": "REQUEST_BYTE_LIMIT"}
+            if "session_id" in request and request["session_id"] != self.session_id:
+                return {**meta, "error": "SESSION_MISMATCH"}
+            request = {k: v for k, v in request.items() if k not in ("request_id", "session_id")}
+            op = request.get("op")
+            if op in ("index", "claim"):
+                return {**self.engine.run(request), **meta}
+            deadline = time.monotonic() + LIMITS["seconds"]
+
+            def stopped():
+                if cancelled is not None and cancelled.is_set():
+                    return "CANCELLED"
+                if time.monotonic() >= deadline:
+                    return "DEADLINE_EXCEEDED"
+                return None
+
+            if op == "verify_claims" and set(request) <= {"op", "claims", "profile", "budgets"}:
+                result = self._verify(request, deadline, stopped)
+            elif op == "get_evidence" and set(request) == {"op", "receipt_id"}:
+                result = self._evidence(request["receipt_id"], stopped)
+            elif op == "session_status" and set(request) == {"op"}:
+                result = {
+                    "state": "OPEN", "limits": dict(LIMITS), "stats": dict(self._stats),
+                    "cache_bytes": sum(len(v[1]) for v in self.engine.cache.values()),
+                    "receipt_bytes": sum(len(v[1]) for v in self._receipts.values()),
+                }
+            elif op == "close_session" and set(request) == {"op"}:
+                self._close()
+                result = {"state": "CLOSED"}
+            else:
+                result = {"error": "INVALID_OPERATION_OR_FIELDS"}
+            return {**result, **meta, "session_id": self.session_id}
+        except (*ERRORS, TypeError, RecursionError, OverflowError):
+            return {**meta, "error": "INVALID_OR_UNAVAILABLE_REQUEST"}
+        finally:
+            self._lock.release()
+
+    @staticmethod
+    def _reject(rows, items, reason):
+        for ix, item in items:
+            rows[ix] = {"id": item["id"], "verdict": UNKNOWN, "reason": reason}
+
+    def _verify(self, request, deadline, stopped):
+        claims = request.get("claims")
+        profile = request.get("profile", "compact")
+        if (not isinstance(claims, list) or not 0 < len(claims) <= LIMITS["claims"]
+                or profile not in ("compact", "full")):
+            return {"error": "INVALID_PROFILE_OR_CLAIM_COUNT"}
+        budgets = v2._budgets(request.get("budgets"))
+        groups, rows, captures, bindings = defaultdict(list), {}, {}, {}
+        ids = Counter(item["id"] for item in claims if isinstance(item, dict) and short_id(item.get("id")))
+        for ix, item in enumerate(claims):
+            valid_id = isinstance(item, dict) and short_id(item.get("id"))
+            if (not valid_id or ids[item["id"]] != 1
+                    or set(item) - {"id", "path", "claim", "capture_id"}
+                    or not isinstance(item.get("path"), str)
+                    or ("capture_id" in item and not short_id(item["capture_id"]))
+                    or not predicate(item.get("claim"))):
+                rows[ix] = {"id": item["id"] if valid_id else None, "verdict": UNKNOWN,
+                            "reason": "INVALID_CLAIM", "position": ix}
+                continue
+            groups[item["path"]].append((ix, item))
+        if len(groups) > LIMITS["files"]:
+            return {"error": "FILE_COUNT_LIMIT"}
+
+        stats = Counter(acquisitions=0, source_bytes=0, parsed=0, reused=0, batches=1)
+        try:
+            if groups and not stopped():
+                with self.engine.registry() as (reg, registered):
+                    for path, items in groups.items():
+                        reason = stopped()
+                        row = registered.get(path)
+                        if reason is None and row is None:
+                            reason = "SOURCE_UNAVAILABLE"
+                        if reason is None and stats["source_bytes"] + row["bytes"] > LIMITS["source_bytes"]:
+                            reason = "SOURCE_BYTE_LIMIT"
+                        if reason:
+                            self._reject(rows, items, reason)
+                            continue
+                        stats["source_bytes"] += row["bytes"]
+                        capture, facts, raw = self.engine.source(reg, row, budgets, stats, deadline=deadline)
+                        reason = stopped()
+                        if reason or capture["capture_id"] is None:
+                            self._reject(rows, items, reason or capture["coverage"]["status"])
+                            continue
+                        captures[path] = capture
+                        bindings[path] = (row["identity"], row["policy"])
+                        for ix, item in items:
+                            pinned = "capture_id" in item
+                            envelope = {**capture, "mode": "PINNED_CAPTURE" if pinned else "CURRENT_AT_INDIVIDUAL_READ"}
+                            view = facts
+                            if pinned and item["capture_id"] != capture["capture_id"]:
+                                envelope["coverage"] = {"status": "CAPTURE_MISMATCH"}
+                                view = None
+                            result = verify(item["claim"], view, raw, envelope, candidates=LIMITS["candidates_per_claim"])
+                            rows[ix] = {"id": item["id"], "path": path, **{
+                                k: value for k, value in result.items() if k not in capture or value != capture[k]
+                            }}
+        except ERRORS:
+            self.engine.cache.clear()
+        self._stats.update(stats)
+        if stopped() == "CANCELLED":
+            return {"error": "CANCELLED"}
+        for items in groups.values():
+            self._reject(rows, [(ix, item) for ix, item in items if ix not in rows],
+                         stopped() or "SOURCE_UNAVAILABLE")
+        results = [rows[i] for i in range(len(claims))]
+        summary = dict(Counter(row["verdict"] for row in results))
+        full = {
+            "profile": "full", "scope": "INDIVIDUAL_REGISTERED_CAPTURES",
+            "captures": captures, "results": results, "summary": summary,
+        }
+        receipt_id = None
+        if captures:
+            receipt_id = uuid4().hex
+            full["receipt_id"] = receipt_id
+        raw = v2.canonical(full)
+        if len(raw) + 512 > LIMITS["output_bytes"]:
+            return {"error": "RESPONSE_BYTE_LIMIT"}
+        if receipt_id is not None:
+            stored = v2.canonical({"full": full, "bindings": bindings})
+            while self._receipts and (len(self._receipts) >= LIMITS["receipts"]
+                  or sum(len(value[1]) for value in self._receipts.values()) + len(stored) > LIMITS["receipt_bytes"]):
+                self._receipts.popitem(last=False)
+            self._receipts[receipt_id] = (v2.digest(stored), stored)
+        if profile == "full":
+            return full
+        compact = []
+        for row in results:
+            item = {k: row[k] for k in ("id", "path", "verdict", "reason", "position", "candidate_count") if k in row}
+            if "evidence" in row:
+                item["spans"] = [[e["start"], e["end"]] for e in row["evidence"]]
+            compact.append(item)
+        return {
+            "profile": "compact", "scope": full["scope"], "receipt_id": receipt_id,
+            "sources": {path: {"sha256": value["sha256"], "capture_id": value["capture_id"]}
+                        for path, value in captures.items()},
+            "results": compact, "summary": summary,
+        }
+
+    def _evidence(self, receipt_id, stopped):
+        if not short_id(receipt_id) or receipt_id not in self._receipts:
+            return {"error": "RECEIPT_UNAVAILABLE"}
+        digest, stored = self._receipts[receipt_id]
+        if v2.digest(stored) != digest:
+            return {"error": "RECEIPT_UNAVAILABLE"}
+        record = json.loads(stored)
+        if record["full"]["receipt_id"] != receipt_id:
+            return {"error": "RECEIPT_UNAVAILABLE"}
+        try:
+            with self.engine.registry() as (reg, rows):
+                remaining = LIMITS["source_bytes"]
+                for path, binding in record["bindings"].items():
+                    row = rows.get(path)
+                    if (stopped() or row is None or [row["identity"], row["policy"]] != binding
+                            or row["bytes"] > remaining):
+                        return {"error": "RECEIPT_UNAVAILABLE"}
+                    remaining -= row["bytes"]
+                    self._stats["acquisitions"] += 1
+                    self._stats["source_bytes"] += row["bytes"]
+                    _, raw, _ = workspace_search.capture_file(reg.root, path, row=row)
+                    panel_views.guard(raw, path)
+        except ERRORS:
+            return {"error": "RECEIPT_UNAVAILABLE"}
+        if stopped():
+            return {"error": stopped()}
+        return {**record["full"], "retrieval": "HISTORICAL_EVIDENCE"}
