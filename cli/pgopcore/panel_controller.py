@@ -8,7 +8,7 @@ from threading import Event
 
 from .panel import ERRORS, Panel, guarded_project, pathname, reports, summarize, views
 from .panel_messages import Page, Prompt, StopFlow
-from .source_paths import canonical, excluded_name, path_parts
+from .source_paths import canonical, path_parts
 from .text_bytes import content_start, decode
 from . import workspace as ws
 
@@ -254,12 +254,17 @@ class PanelController(Panel):
                     "max_entries": ws.LIMITS["entries"], "max_pages": ws.LIMITS["pages"],
                 }, allow_unsupported_names=True)
                 names = []
+                exclusions = {}
                 if len(proposed) < ws.LIMITS["directories_deep"]:
                     for row in rows:
                         name = row["name"]
-                        if not row["attributes"] & 16 or row["attributes"] & ws.EXCLUDED_ATTRIBUTES or row["tag"]:
+                        if not row["attributes"] & 16:
                             continue
-                        if excluded_name(name):
+                        reason = ws.contract.name_reason(name)
+                        if row["attributes"] & ws.EXCLUDED_ATTRIBUTES or row["tag"]:
+                            reason = "ATTRIBUTES_OR_REPARSE"
+                        if reason:
+                            exclusions[reason] = exclusions.get(reason, 0) + 1
                             continue
                         try:
                             ws.io.component(name)
@@ -267,6 +272,8 @@ class PanelController(Panel):
                             continue
                         names.append(name)
                 root.validate()
+            if exclusions:
+                self.say("Exclusiones · " + summarize(exclusions))
             self.say(f"Carpeta elegida: {'/'.join(proposed) or '.'}")
             options = {"u": "Buscar en esta carpeta"}
             if proposed:
@@ -349,7 +356,7 @@ class PanelController(Panel):
             self.say("El contexto ya existe." if result["duplicate"] else "Contexto guardado.")
             self.say(f'{plan["name"]} · Abrí «Contextos guardados» para recuperarlo.')
 
-    def saved_contexts(self):
+    def saved_contexts(self, *, by_reference=False):
         from . import context_local as context
 
         parent = self.context_parent()
@@ -358,7 +365,22 @@ class PanelController(Panel):
             return
         self.context_home[0] = parent
         while True:
-            records = context.catalog(self.path, parent, identity=self.identity)
+            try:
+                records = context.catalog(self.path, parent, identity=self.identity)
+            except ws.WorkspaceError as exc:
+                if not by_reference or exc.code != "STORE_NOT_FOUND":
+                    raise
+                records = []
+            if by_reference:
+                from .context_transfer import Imports
+                from . import context_local_store as store
+                with guarded_project(self.path, self.identity) as (root, _):
+                    try:
+                        with store.open_store(parent, root, engine_type=Imports) as engine:
+                            records.extend(engine.query(context.project_binding(root)))
+                    except ws.WorkspaceError as exc:
+                        if exc.code != "STORE_NOT_FOUND":
+                            raise
             if not records:
                 self.say("Todavía no hay contextos guardados para este proyecto.")
                 return
@@ -367,6 +389,12 @@ class PanelController(Panel):
             if result == "0":
                 return
             key = result["id"]
+
+            if by_reference:
+                from .context_references import packet
+                observed = packet(self.path, parent, key, identity=self.identity)
+                self.show_text("Referencias verificadas individualmente", context.human({"data": observed}))
+                continue
 
             def revoke():
                 if self.confirm("Quitar acceso local a esta versión"):

@@ -15,8 +15,27 @@ POLICY = {
     'parents':'existing-shallow-first-atomic-group',
     'fill':'lexicographic-noninit-skip-unfittable',
 }
-SENSITIVE = ('.git','__pycache__','.venv','venv','secret','credential','private_key',
-             'token','dataset','corpus','model','checkpoint','gold','holdout')
+GENERATED = frozenset(("__pycache__", ".venv", "venv", "node_modules", "dist", "build",
+                       "out", "target", "vendor", "deps", "site-packages"))
+RESERVED = frozenset(("authorized_keys", "appdata", "windows", "programdata", "program files",
+                      "program files (x86)", ".ssh", ".aws", ".codex", ".agents", ".gnupg",
+                      ".azure", ".kube", ".config", ".pgopcore", ".claude", ".cursor",
+                      ".npmrc", ".netrc", ".pypirc", ".git", ".pgop-context-v1", ".pgop-import-v1"))
+# Credential indicators stay conservative, including compound and backup names.
+CREDENTIAL = re.compile(r"secret|credential|private[-_ ]?key|api[-_ ]?key|passwd|password|id_(rsa|ed25519|ecdsa|dsa)|token(?!iz(?:e|ation))")
+RESTRICTED_DATA = re.compile(r"(?:^|[^a-z0-9])(?:gold|holdout|datasets?|corpus|checkpoints?)(?:$|[^a-z])")
+
+def name_reason(name):
+    lower = name.casefold()
+    if (lower in RESERVED or lower.startswith((".env", ".git")) and lower != ".github"
+            or CREDENTIAL.search(lower) or RESTRICTED_DATA.search(lower) or "answer_key" in lower):
+        return "PROTECTED_NAME"
+    if lower in GENERATED:
+        return "GENERATED_DIRECTORY"
+    if lower.startswith(".") and lower != ".github":
+        return "HIDDEN_NAME"
+    return None
+
 def canonical(v):
     return json.dumps(v,sort_keys=True,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode('ascii')
 def digest(b): return hashlib.sha256(b).hexdigest()
@@ -61,7 +80,7 @@ def catalog(c,p):
         need(name.startswith(scope),'SOURCE_OUTSIDE_SCOPE')
         parts=name[len(scope):].split('/')
         need(len(parts)-1<=p['max_depth'],'SOURCE_DEPTH')
-        need(not any(any(s in part.casefold() for s in SENSITIVE) for part in name.split('/')),'SENSITIVE_PATH')
+        need(not any(name_reason(part) for part in name.split('/')),'SENSITIVE_PATH')
         names.append(name)
     need(names==sorted(names) and len(set(n.casefold() for n in names))==len(names),'SOURCE_ORDER_OR_COLLISION')
     return c

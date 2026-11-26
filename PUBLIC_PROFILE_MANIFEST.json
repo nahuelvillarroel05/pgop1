@@ -50,8 +50,8 @@
       "bytes": 525
     },
     "public_profile/requirements.lock": {
-      "sha256": "1daf44ffb8ddae81b7be63c97648d5668d8b8d5e9829be3fe733245d48f37919",
-      "bytes": 586
+      "sha256": "1bc63bc1d6dab1da5ac6ad1e2fc8743fe52e5dbfd3c9615ebfe09c82a3e2f50c",
+      "bytes": 37558
     },
     "public_profile/config.example.toml": {
       "sha256": "6f0852ebd5359776557e90ea2520b34f06e5294db46f7e188485ff0fff840692",

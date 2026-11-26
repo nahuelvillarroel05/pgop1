@@ -119,6 +119,8 @@ def human_lines(result):
             lines.append("La salida JSON contiene la lista completa de candidatas.")
         if data["excluded"]:
             lines.append("Exclusiones: " + counts(data["excluded"]))
+        for item in data.get("excluded_paths", []):
+            lines.append(f'  {item["path"]} · {item["reason"]}')
         if data["partial"]:
             lines.append("Cobertura parcial: " + counts(data["reasons"]))
         limits = data["limits"]

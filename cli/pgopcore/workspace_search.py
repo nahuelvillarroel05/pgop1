@@ -250,6 +250,9 @@ def observe(registry, *, query=None, limit=None, ignore_case=False, all_matches=
 def human_lines(result):
     data, outcome = result["data"], result["outcome"]
     lines = [f'{outcome} · {data["checked_sources"]}/{data["started_with_active_sources"]} fuentes vigentes durante la lectura.']
+    exclusions = (data.get("registered_scan") or {}).get("excluded", {})
+    if exclusions:
+        lines.append("Exclusiones del escaneo · " + ", ".join(f"{k}={v}" for k, v in sorted(exclusions.items())))
     if "results" in data:
         lines.extend(
             f'{hit["path"]}:{hit["line_start"]}-{hit["line_end"]} · {hit["excerpt"]} · SHA-256 {hit["sha256"]}'

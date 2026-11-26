@@ -112,7 +112,12 @@ def parser():
         ("preview", "Previsualizá selecciones y el destino sin escribir."),
         ("save", "Guardá las selecciones con la confirmación de preview."),
         ("list", "Listá contextos del proyecto seleccionado."),
-        ("get", "Recuperá un contexto y revalidá sus fuentes."),
+        ("get", "Recuperá el contexto estricto completo."),
+        ("list-imports", "Listá los contextos importados en este destino."),
+        ("references", "Comprobá cada referencia con independencia."),
+        ("export", "Exportá referencias y procedencia en data.package (--json)."),
+        ("preview-import", "Revisá el paquete JSON de stdin y su destino."),
+        ("import", "Vinculá el paquete de stdin con la confirmación de preview-import."),
         ("revoke", "Quitá el acceso local a una versión."),
     ):
         sub = actions.add_parser(action, help=help_text, allow_abbrev=False)
@@ -127,9 +132,9 @@ def parser():
             sub.add_argument("--purpose", required=True)
             sub.add_argument("--lines", nargs=3, action="append", default=[], metavar=("RUTA", "DESDE", "HASTA"))
             sub.add_argument("--json-value", nargs=2, action="append", default=[], metavar=("RUTA", "PUNTERO"))
-        if action == "save":
+        if action in {"save", "import"}:
             sub.add_argument("--confirm", required=True, metavar="CONFIRMACIÓN")
-        if action in {"get", "revoke"}:
+        if action in {"get", "revoke", "references", "export"}:
             sub.add_argument("id")
         if action == "list":
             sub.add_argument("--name", default="", help="Filtrá por parte del nombre.")

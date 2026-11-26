@@ -275,9 +275,12 @@ def validate_scan_summary(root, scan):
         contract.need(type(item) is dict and set(item) == {"path", "reason"}, "REGISTRY_EXCLUSION")
         path = item["path"]
         contract.need(type(path) is str, "REGISTRY_EXCLUSION")
-        contract.need(item["reason"] in ("UNSUPPORTED_FORMAT", "HARDLINK")
-                      and len(root.path) + len(path) + 1 <= LIMITS["path_characters"]
-                      and all(not excluded_name(part) for part in io.relative(path)), "REGISTRY_EXCLUSION")
+        parts = io.relative(path)
+        reason = item["reason"]
+        leaf_ok = (contract.name_reason(parts[-1]) == reason if reason == "GENERATED_DIRECTORY"
+                   else reason in ("UNSUPPORTED_FORMAT", "HARDLINK") and not excluded_name(parts[-1]))
+        contract.need(leaf_ok and len(root.path) + len(path) + 1 <= LIMITS["path_characters"]
+                      and all(not excluded_name(part) for part in parts[:-1]), "REGISTRY_EXCLUSION")
     for name in ("reasons", "excluded"):
         counts = scan[name]
         contract.need(type(counts) is dict and len(counts) <= 64 and all(
@@ -523,8 +526,11 @@ class Scan:
                 if exc.code in {"DISCOVERY_COOPERATIVE_TIMEOUT", "DISCOVERY_CANCELED"}:
                     return
                 continue
-            if excluded_name(name):
-                self.excluded["NAME_POLICY"] += 1
+            if reason := contract.name_reason(name):
+                if reason == "GENERATED_DIRECTORY" and len(self.registry.root.path) + len(path) + 1 <= LIMITS["path_characters"]:
+                    self.excluded_source(path, reason)
+                else:
+                    self.excluded[reason] += 1
             elif entry["tag"] or entry["attributes"] & EXCLUDED_ATTRIBUTES:
                 self.excluded["ATTRIBUTES_OR_REPARSE"] += 1
             elif len(self.registry.root.path) + len(path) + 1 > LIMITS["path_characters"]:

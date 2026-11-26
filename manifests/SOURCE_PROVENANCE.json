@@ -92,16 +92,6 @@
       "license": "Apache-2.0"
     },
     {
-      "path": "public_profile/requirements.lock",
-      "source_commit": "95400648833c63277039be87e12d18954e0fc1e3",
-      "source_tree": "c969b97177f5f0bd892ed22d8ab6d3546d272acb",
-      "source_path": "experiments/pgop1-tooling/baseline-public-r1/public_profile/requirements.lock",
-      "source_oid": "3124cb083999bb2ce22741e3497f4f5087537b97",
-      "source_sha256": "1daf44ffb8ddae81b7be63c97648d5668d8b8d5e9829be3fe733245d48f37919",
-      "transformation": "IDENTICAL_BYTES_RELOCATED",
-      "license": "Apache-2.0"
-    },
-    {
       "path": "runtime/candidate/pg_i7.py",
       "source_commit": "95400648833c63277039be87e12d18954e0fc1e3",
       "source_tree": "c969b97177f5f0bd892ed22d8ab6d3546d272acb",
@@ -182,16 +172,6 @@
       "license": "Apache-2.0"
     },
     {
-      "path": "cli/pgopcore/runtime/candidate/selection_contract_v1.py",
-      "source_commit": "5543d0a7b000b15ea09beb95efa67745faf8975a",
-      "source_tree": "d9dec558c7bfd0c3a8e478001ce8fdbab5364725",
-      "source_path": "runtime/candidate/selection_contract_v1.py",
-      "source_oid": "615fb6dab486a13050550fadf6b628aa3628a9cf",
-      "source_sha256": "a25f8a66a394a9bad2640d654325eace538090bd88fef9c5a4dbb198f9961dfc",
-      "license": "Apache-2.0",
-      "transformation": "IDENTICAL_BYTES_RELOCATED"
-    },
-    {
       "path": "cli/pgopcore/runtime/candidate/discovery_contract_v1.py",
       "source_commit": "5543d0a7b000b15ea09beb95efa67745faf8975a",
       "source_tree": "d9dec558c7bfd0c3a8e478001ce8fdbab5364725",
@@ -243,8 +223,8 @@
       "source_path": "experiments/pgop1-tooling/baseline-public-r1/PUBLIC_PROFILE_MANIFEST.json",
       "source_oid": "508ece0768789097a740e0885be5de5b9bf967b9",
       "source_sha256": "5879e03653fa61cf6bf7082898593f545c2cca8706545cb9e106c3872585a3f6",
-      "current_sha256": "41bc927106d8423797dc2427d7ca8dd07d4ddf15be81a56db2f782898e54fbb8",
-      "transformation": "Deterministically regenerate files map for current R1 compatibility subset; preserve historical identity metadata",
+      "current_sha256": "851225d23990e51d9d15b089fbf12573998f94d5d38c30e03ec8793e0a92005f",
+      "transformation": "Deterministically regenerate files map for current R1 compatibility subset; preserve historical identity metadata; 013-B candidate adaptation",
       "license": "Apache-2.0"
     },
     {
@@ -277,8 +257,8 @@
       "source_oid": "afafc666ac94a60d5e632c840f784951d5d4f88e",
       "source_sha256": "f363824cb25f872d00056b59839f0a1d3312c0b92180480bac7b99204177f581",
       "license": "Apache-2.0",
-      "transformation": "Bind expanded text admissions to v2 and check visible NTFS metadata in explicit file acquisition.",
-      "current_sha256": "a0cf4f0fd9dbea04ece3eb56e9838890df56efd979abe0123252e78997dee82c",
+      "transformation": "Bind expanded text admissions to v2 and check visible NTFS metadata in explicit file acquisition.; 013-B candidate adaptation",
+      "current_sha256": "1d650bfd468c3ea952bfb45e02ce9ae875df8202e5b807e12ff0addadcf8b23f",
       "previous_commit": "3fb47d5f7e8ce70b81fe00944089618822ae1db4",
       "previous_sha256": "624e43374501c679fc7a7e026fc7b5301236b43b0241f8ae92cd859d748af5a8"
     },
@@ -416,8 +396,8 @@
       "source_path": "README.md",
       "source_oid": "f969743caa1338db36f5dde9ea5fb17e183d6b86",
       "source_sha256": "da18af55da84f7620be77317add935aa619abc86d0a8b4960b4184ca1450284a",
-      "current_sha256": "f8358c911a82cc9240d48d6d0af055dec9194ae4573c3bf61f1629de4b3d2a8d",
-      "transformation": "Versioned distribution audit or documentation binding for a12.post3",
+      "current_sha256": "068507075af4afb29c8bf60b0f7e45ea57fef1e726001652f214a9fafcb49cb0",
+      "transformation": "Versioned distribution audit or documentation binding for a12.post3; 013-B candidate adaptation",
       "license": "Apache-2.0",
       "previous_provenance": {
         "path": "README.md",
@@ -485,6 +465,28 @@
       "current_sha256": "4d22e78dabe8fc1892cfead8dd1322de5a6a3f037b820e293791a1c7acc3fda3",
       "transformation": "Versioned distribution audit or documentation binding for a12.post3",
       "license": "Apache-2.0"
+    },
+    {
+      "path": "public_profile/requirements.lock",
+      "source_commit": "95400648833c63277039be87e12d18954e0fc1e3",
+      "source_tree": "c969b97177f5f0bd892ed22d8ab6d3546d272acb",
+      "source_path": "experiments/pgop1-tooling/baseline-public-r1/public_profile/requirements.lock",
+      "source_oid": "3124cb083999bb2ce22741e3497f4f5087537b97",
+      "source_sha256": "1daf44ffb8ddae81b7be63c97648d5668d8b8d5e9829be3fe733245d48f37919",
+      "transformation": "013-B source admission or hash-pinned dependency profile",
+      "license": "Apache-2.0",
+      "current_sha256": "1bc63bc1d6dab1da5ac6ad1e2fc8743fe52e5dbfd3c9615ebfe09c82a3e2f50c"
+    },
+    {
+      "path": "cli/pgopcore/runtime/candidate/selection_contract_v1.py",
+      "source_commit": "5543d0a7b000b15ea09beb95efa67745faf8975a",
+      "source_tree": "d9dec558c7bfd0c3a8e478001ce8fdbab5364725",
+      "source_path": "runtime/candidate/selection_contract_v1.py",
+      "source_oid": "615fb6dab486a13050550fadf6b628aa3628a9cf",
+      "source_sha256": "a25f8a66a394a9bad2640d654325eace538090bd88fef9c5a4dbb198f9961dfc",
+      "license": "Apache-2.0",
+      "transformation": "013-B source admission or hash-pinned dependency profile",
+      "current_sha256": "a5fad53872460531741d2af2dd3c01778f607ecc66e481f85c7255b63633b430"
     }
   ],
   "context_local_derivation": {

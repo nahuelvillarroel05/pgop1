@@ -21,6 +21,8 @@ SUFFIXES = tuple(sorted(ws.text.FORMATS))
 ERRORS = (ws.WorkspaceError, ws.io.SafeIOError, OSError, ValueError)
 FORMAT = {".md": "Markdown", ".txt": "Texto", ".py": "Python", ".json": "JSON", ".csv": "CSV"}
 PREVIEW_CODES = {
+    "PROTECTED_NAME": "rutas protegidas", "GENERATED_DIRECTORY": "nombres de compilación o dependencias",
+    "HIDDEN_NAME": "nombres ocultos",
     "SOURCE_LIMIT": "archivos mayores a 256 KiB", "REGISTRY_LIMIT": "límite de 100 fuentes",
     "CORPUS_BYTE_LIMIT": "límite de 8 MiB", "ENTRY_OR_PAGE_LIMIT": "límite de exploración",
     "DEPTH_LIMIT": "más de cinco niveles", "NAME_POLICY": "nombres ocultos o protegidos",

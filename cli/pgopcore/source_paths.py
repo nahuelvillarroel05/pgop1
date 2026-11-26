@@ -8,16 +8,6 @@ from .runtime.candidate import selection_contract_v1 as contract
 from .runtime.candidate import windows_safe_io_v2 as io
 
 
-EXCLUDED_NAMES = frozenset({
-    "node_modules", "dist", "build", "out", "target", "vendor", "deps", "site-packages",
-    "packages", "authorized_keys", "id_rsa", "id_ed25519", "appdata", "windows",
-    "programdata", "program files", "program files (x86)", ".ssh", ".aws", ".codex",
-    ".agents", ".gnupg", ".azure", ".kube", ".config", ".pgopcore", ".claude",
-    ".cursor", ".npmrc", ".netrc", ".pypirc", ".env",
-})
-EXCLUDED_PARTS = (*contract.SENSITIVE, "passwd", "password", "private-key", "api-key", "apikey")
-
-
 def path_parts(raw, *, current_directory=False):
     if not isinstance(raw, str) or not raw or len(raw) > 1024:
         raise io.SafeIOError("UNSAFE_PATH")
@@ -43,12 +33,10 @@ def canonical(drive, parts):
 
 
 def protected_name(name):
-    lower = name.lower()
-    return lower in EXCLUDED_NAMES or lower.startswith(".env.") or any(
-        fragment in lower for fragment in EXCLUDED_PARTS)
+    return contract.name_reason(name) in {"PROTECTED_NAME", "GENERATED_DIRECTORY"}
 
 
 def excluded_name(name):
-    return name.startswith(".") or protected_name(name)
+    return contract.name_reason(name) is not None
 
 

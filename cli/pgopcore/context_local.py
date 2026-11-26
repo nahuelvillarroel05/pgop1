@@ -211,7 +211,16 @@ def destination(parent):
 def dispatch(args):
     action = args.context_action
     root, parent = args.project, args.store_parent
+    profile = store.SCHEMA
     try:
+        if action in {"references", "export", "preview-import", "import", "list-imports"} or (
+                action == "revoke" and args.id.startswith("ref-")):
+            from . import context_references
+            profile = context_references.PROFILE
+            if not args.allow_local:
+                raise context_error("CONSENT_REQUIRED", "Confirmá el alcance con --allow-local.")
+            data = context_references.dispatch(args)
+            return {"schema": profile, "command": f"context {action}", "outcome": "OK", "data": data}, 0
         if not args.allow_local:
             raise context_error("CONSENT_REQUIRED", "Confirmá el alcance con --allow-local.")
         if action in {"preview", "save"}:
@@ -240,11 +249,16 @@ def dispatch(args):
         return {"schema": store.SCHEMA, "command": f"context {action}", "outcome": "OK", "data": data}, 0
     except (ws.WorkspaceError, ws.io.SafeIOError, OSError, ValueError) as exc:
         payload, code = ws.error_result(f"context {action}", exc)
-        return {**payload, "schema": store.SCHEMA}, code
+        return {**payload, "schema": profile}, code
 
 
 def human(payload):
     data = payload["data"]
+    if "references" in data:
+        rows = data["references"]
+        summary = "\n".join(f'{r["path"]} · {r["state"]}' for r in rows)
+        excerpts = [f'{r["path"]}\n{r["text"]}' for r in rows if "text" in r]
+        return "\n\n".join([summary, *excerpts])
     if "preview" in data:
         preview = data["preview"]
         return "\n\n".join((preview["name"], preview["purpose"], data["destination"],

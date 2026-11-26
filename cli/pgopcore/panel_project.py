@@ -6,7 +6,7 @@ import re
 import time
 
 from . import panel_views as views, workspace as ws
-from .source_paths import excluded_name
+from .runtime.candidate.selection_contract_v1 import name_reason
 from .text_bytes import decode
 
 
@@ -65,8 +65,11 @@ def preview(root):
             pages -= len(trace)
         for row in rows:
             name = row["name"]
-            if excluded_name(name) or row["tag"] or row["attributes"] & ws.EXCLUDED_ATTRIBUTES:
-                skipped["EXCLUDED"] += 1
+            if reason := name_reason(name):
+                skipped[reason] += 1
+                continue
+            if row["tag"] or row["attributes"] & ws.EXCLUDED_ATTRIBUTES:
+                skipped["ATTRIBUTES_OR_REPARSE"] += 1
                 continue
             try:
                 ws.io.component(name)

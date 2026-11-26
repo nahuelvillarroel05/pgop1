@@ -370,7 +370,8 @@ class FixedPanel(App):
             return Page("Informes", "Consultá observaciones y sus referencias.", actions + (
                 ("a", "Abrir informe guardado"), ("j", "Leer informe de búsqueda del CLI"),
                 ("m", f"Guardar contexto · {len(self.context_draft)} referencias"),
-                ("c", "Contextos guardados"),
+                ("c", "Contextos guardados · recuperación estricta"),
+                ("r", "Leer juntas las referencias vigentes"),
             ))
         return Page("Verificar", "Comprobá cambios y alcance de las fuentes registradas.",
                     (("v", "Verificar las fuentes"),))
@@ -572,9 +573,9 @@ class FixedPanel(App):
             elif key == "m":
                 if self.need_project(panel):
                     panel.save_context()
-            elif key == "c":
+            elif key in {"c", "r"}:
                 if self.need_project(panel):
-                    panel.saved_contexts()
+                    panel.saved_contexts(by_reference=key == "r")
             elif panel.observation:
                 from .panel_controller import report_preview
 

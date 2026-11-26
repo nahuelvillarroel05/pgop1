@@ -58,16 +58,16 @@ def store_parent(raw):
     return path
 
 
-def anchor(parent, directory, lock):
-    return {"schema": SCHEMA, "parent": parent.path, "parent_identity": list(parent.ids[-1]),
+def anchor(parent, directory, lock, schema=SCHEMA):
+    return {"schema": schema, "parent": parent.path, "parent_identity": list(parent.ids[-1]),
             "store_identity": list(directory.ids[-1]), "lock_identity": list(lock.identity)}
 
 
-def destination_identity(path):
+def destination_identity(path, directory_name=DIRECTORY):
     with ws.io.Directory(path) as parent:
         identity = None
         try:
-            with ws.child(parent, DIRECTORY, source=True) as directory:
+            with ws.child(parent, directory_name, source=True) as directory:
                 identity = list(directory.ids[-1])
         except ws.io.SafeIOError as exc:
             if exc.winerror != 2:
@@ -80,11 +80,13 @@ def changed_destination():
 
 
 @contextmanager
-def open_store(raw, project, *, write=False, create=False, expected=None):
+def open_store(raw, project, *, write=False, create=False, expected=None, engine_type=None):
     path = store_parent(raw)
     # LocalAppData is allowed as a store, but never a source. Retain all native
     # handles and compare both path and physical ancestry before opening state.
-    dest = PureWindowsPath(path, DIRECTORY)
+    engine_type = engine_type or Engine
+    directory_name = engine_type.directory_name
+    dest = PureWindowsPath(path, directory_name)
     protected = (project.path, sys.prefix, sys.base_prefix, os.environ.get("PGOP_PANEL_INSTALL_DIR"),
                  os.environ.get("SystemRoot"), os.environ.get("PUBLIC"))
     if any(item and overlap(dest, item) for item in protected):
@@ -96,7 +98,7 @@ def open_store(raw, project, *, write=False, create=False, expected=None):
         if project.ids[-1] in parent.ids:
             raise ws.WorkspaceError("STORE_OVERLAP", "Elegí un almacén fuera del proyecto.")
         try:
-            directory = stack.enter_context(ws.child(parent, DIRECTORY, source=True))
+            directory = stack.enter_context(ws.child(parent, directory_name, source=True))
         except ws.io.SafeIOError as exc:
             if exc.winerror != 2:
                 raise
@@ -104,9 +106,9 @@ def open_store(raw, project, *, write=False, create=False, expected=None):
                 raise ws.WorkspaceError("STORE_NOT_FOUND", "No hay contextos en esa carpeta.", 3) from None
             if expected is not None and expected["store"] is not None:
                 raise changed_destination() from exc
-            directory = stack.enter_context(ws.child(parent, DIRECTORY, create=True, source=True))
+            directory = stack.enter_context(ws.child(parent, directory_name, create=True, source=True))
             with ws.io.created_file(directory, "lock", b"") as lock:
-                with ws.io.created_file(directory, "store.json", canonical_json(anchor(parent, directory, lock))):
+                with ws.io.created_file(directory, "store.json", canonical_json(anchor(parent, directory, lock, engine_type.schema))):
                     pass
         else:
             if expected is not None and list(directory.ids[-1]) != expected["store"]:
@@ -115,14 +117,14 @@ def open_store(raw, project, *, write=False, create=False, expected=None):
         try:
             lock = stack.enter_context(ws.io.open_component(directory.handle, "lock", directory=False, write=write))
             meta = ws.safe_meta(lock, False)
-            binding = anchor(parent, directory, meta)
+            binding = anchor(parent, directory, meta, engine_type.schema)
             if meta.size or ws.read_bytes(directory, "store.json", 4096) != canonical_json(binding):
                 raise corrupt()
         except ws.io.SafeIOError as exc:
             if exc.winerror in (5, 32, 33):
                 raise
             raise corrupt() from exc
-        engine = Engine(directory, binding)
+        engine = engine_type(directory, binding)
         yield engine
 
 
@@ -133,6 +135,9 @@ def record_id(project, name, purpose, entries):
 
 class Engine:
     """A bounded content-addressed journal with a reconstructible in-memory index."""
+
+    schema = SCHEMA
+    directory_name = DIRECTORY
 
     def __init__(self, directory, binding):
         self.directory, self.binding = directory, binding
@@ -163,6 +168,7 @@ class Engine:
                     or sorted(markers) != list(range(1, len(markers) + 1))):
                 raise corrupt()
             self.records, self.latest, self.revoked = {}, {}, set()
+            self.revocation_times = {}
             self.entries, self.sequence, self.total = len(items), 0, total
             self.parent = None
             used = set()
@@ -191,13 +197,14 @@ class Engine:
         return {"versions": len(self.records), "revocations": len(self.revoked)}
 
     def apply(self, event):
-        if event["schema"] != SCHEMA:
+        if event["schema"] != self.schema:
             raise corrupt()
         if event["type"] == "revoke":
             key = event["id"]
             if key not in self.records or key in self.revoked:
                 raise corrupt()
             self.revoked.add(key)
+            self.revocation_times[key] = event["revoked_at"]
             return
         if event["type"] != "observation" or event["authority_scope"] != AUTHORITY:
             raise corrupt()
@@ -213,7 +220,7 @@ class Engine:
         self.records[key], self.latest[logical] = event, key
 
     def commit(self, event):
-        event = {**event, "schema": SCHEMA, "store": self.binding, "previous": self.parent}
+        event = {**event, "schema": self.schema, "store": self.binding, "previous": self.parent}
         body = canonical_json(event)
         if (self.sequence >= MAX_EVENTS or self.entries + 2 > 2 * MAX_EVENTS + 2
                 or len(body) > MAX_RECORD_BYTES or self.total + len(body) > MAX_STORE_BYTES):

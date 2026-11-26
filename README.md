@@ -1,4 +1,8 @@
-# PGOPCore · alfa pública 0.1.0a12.post3
+# PGOPCore · candidata local 0.1.0a13.dev1
+
+Esta rama añade recuperación individual desde Informes con la tecla R, traslado de referencias y admisión de código en monorrepos. La instalación de la candidata y sus perfiles están en [Desarrollo y pruebas](docs/DEVELOPMENT.md). [Contrato de referencias](docs/CONTEXT_REFERENCES.md).
+
+## Distribución publicada 0.1.0a12.post3
 
 PGOPCore ayuda a encontrar, leer y volver a comprobar evidencia de un proyecto local. Podés buscar una cita, abrir su ubicación en el archivo, guardar referencias y exportar un informe con las fuentes y el alcance de la comprobación.
 
