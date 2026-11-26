@@ -259,7 +259,7 @@ def serve(stream, output, session):
                 while not line.endswith(b"\n") and (line := stream.readline(16385)):
                     pass
                 raise ValueError("REQUEST_BYTE_LIMIT")
-            result = session.run(json.loads(line,object_pairs_hook=unique_fields))
+            result = session.run(json.loads(line,object_pairs_hook=unique_fields), _wire_size=len(line))
         except (ValueError, TypeError, RecursionError, OSError, ws.WorkspaceError):
             result = {"error":"INVALID_OR_UNAVAILABLE_REQUEST"}
         output.write(v2.canonical(result) + b"\n")

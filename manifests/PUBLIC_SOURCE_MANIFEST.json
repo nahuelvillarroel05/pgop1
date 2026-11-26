@@ -64,8 +64,8 @@
     },
     {
       "path": "cli/pgopcore/agent_session.py",
-      "bytes": 11275,
-      "sha256": "8154b5d92a0057546b5fc31e79f9aa672413b5b81eae52d2268593378a336362"
+      "bytes": 11371,
+      "sha256": "7b839b6bb2f388f4a6959e788e318df00ff34208848892fc2ae6f177106d31f7"
     },
     {
       "path": "cli/pgopcore/cli.py",
@@ -214,8 +214,8 @@
     },
     {
       "path": "cli/pgopcore/structural_index.py",
-      "bytes": 14162,
-      "sha256": "04e287ed302ff6e989e06a582f94303397114e7039d6dd7e7e77e3ca1d4e6419"
+      "bytes": 14184,
+      "sha256": "627ef4b96873e290601bd9b83b8730659c97c15a7782b8641f580c97081a7064"
     },
     {
       "path": "cli/pgopcore/text_bytes.py",
@@ -385,7 +385,7 @@
     {
       "path": "pyproject.toml",
       "bytes": 1046,
-      "sha256": "10870fa032ac27ba3e0b6ee29600760bd9ae3db7d5b746d20789e7cb334e43f3"
+      "sha256": "b79e0c99995f79513a1d2ea6bc327c3b49405cd2f2db9634aceb3004a7ec2328"
     },
     {
       "path": "releases/windows/0.1.0a12.post3/ABRIR_PANEL.md",
