@@ -262,7 +262,7 @@ def _unique_module_functions(records, tree):
         for name in names:
             bindings[name] = bindings.get(name, 0) + 1
     return {n.name for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef))
-            and bindings[n.name] == 1 and not n.decorator_list and not n.name.startswith("__")}
+            and bindings[n.name] == 1 and not n.decorator_list and "__" not in n.name}
 
 
 def _analyze(raw, path, sha, budgets, structural=False):

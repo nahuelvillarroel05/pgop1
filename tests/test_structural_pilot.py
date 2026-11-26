@@ -67,6 +67,21 @@ class StructuralTests(unittest.TestCase):
         self.assertIn(call["to_id"],data["omitted_units"])
         self.assertEqual(call["resolution"],"UNRESOLVED")
 
+    def test_lexical_names_and_scopes_use_python_identifier_identity(self):
+        data,raw = facts("s.py","def Kit():\n import math\n")
+        env = {"coverage":data["coverage"]}
+        for spelling in ("s.Kit","s.Kit"):
+            location = {"kind":"location","qualified":spelling,"start":4,"end":9}
+            self.assertEqual(verify(location,data,raw,env)["verdict"],"SUPPORTED")
+            clause = {"kind":"import","scope":spelling,"module":None,"level":0,"name":"math","alias":None}
+            self.assertEqual(verify(clause,data,raw,env)["verdict"],"SUPPORTED")
+
+    def test_mangled_local_can_shadow_a_spelled_module_name(self):
+        src = "def _Gauge__f(): pass\nclass Gauge:\n def g(self):\n  __f = lambda: 0\n  _Gauge__f()\n"
+        data,_ = facts("m.py",src)
+        call, = [r for r in data["relations"] if r["kind"] == "calls"]
+        self.assertEqual(call["resolution"],"UNRESOLVED")
+
     def test_duplicate_requires_discriminant(self):
         data, raw = facts("m.py","if enabled:\n def f(): pass\nelse:\n def f(): pass\n")
         query = {"kind":"location","qualified":"m.f"}

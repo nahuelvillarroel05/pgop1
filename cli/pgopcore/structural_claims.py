@@ -1,7 +1,9 @@
 """Experimental deterministic predicates over one admitted AST V2 capture."""
+import unicodedata
+
 from .runtime.candidate import static_ast_v2 as ast_v2
 
-EXTRACTOR = "pgop.structural.ast-v2.2"
+EXTRACTOR = "pgop.structural.ast-v2.3"
 UNKNOWN = "INSUFFICIENT_EVIDENCE"
 
 
@@ -49,6 +51,10 @@ def verify(claim, facts, raw, envelope):
     mod = facts["module"]
     kind = claim["kind"]
     subject = claim["scope"] if kind == "import" else claim["qualified"]
+    # Python normalizes lexical identifiers. The module is pinned by its file path;
+    # the written fields of import clauses retain their exact token spelling.
+    if subject.startswith(mod + "."):
+        subject = mod + "." + unicodedata.normalize("NFKC", subject[len(mod)+1:])
     if subject != mod and not subject.startswith(mod + "."):
         return result(UNKNOWN,"OUTSIDE_FILE_MODULE")
     if kind == "symbol" and subject == mod and "node" not in claim:
