@@ -24,29 +24,6 @@ def records(report, kind):
             return
 
 
-def token_index(tokens, lines):
-    """Locate declaration headers and their decorator starts by UTF-8 column."""
-    declarations = {}
-    start = True
-    decorator = None
-    for index, token in enumerate(tokens):
-        if token.type in IGNORED | {tokenize.INDENT, tokenize.DEDENT}:
-            continue
-        if token.type == tokenize.NEWLINE:
-            start = True
-        elif start:
-            line, column = token.start
-            if token.string == "@":
-                decorator = decorator or line
-            else:
-                if token.string in ("def", "class", "async"):
-                    byte_column = len(lines[line - 1][:column].encode("utf-8"))
-                    declarations[(line, byte_column)] = (index, decorator or line)
-                decorator = None
-            start = False
-    return declarations
-
-
 def docstring(tokens, index):
     """Read a literal first statement using only string tokens."""
     strings = []
@@ -113,7 +90,7 @@ def analyze(source):
         tokens = list(tokenize.generate_tokens(StringIO(text, newline=None).readline))
     except (SyntaxError, tokenize.TokenError):
         tokens = []
-    declarations = token_index(tokens, lines)
+    declarations = static_ast_v2.token_index(tokens, lines)
     units = []
     for item in records(report, "declarations"):
         line, last = item["line"], item["end_line"]

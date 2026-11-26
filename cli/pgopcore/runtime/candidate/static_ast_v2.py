@@ -1,6 +1,8 @@
 """Opt-in, bounded syntactic observations. Never imports or executes target code."""
 import ast
+import codecs
 import hashlib
+import unicodedata
 import io
 import json
 import os
@@ -154,7 +156,90 @@ def _finish(result):
     return result
 
 
-def _analyze(raw, path, sha, budgets):
+def token_index(tokens, lines):
+    """Locate declaration headers and their decorator starts by UTF-8 column."""
+    declarations = {}
+    start = True
+    decorator = None
+    for index, token in enumerate(tokens):
+        if token.type in {tokenize.COMMENT, tokenize.NL, tokenize.INDENT, tokenize.DEDENT}:
+            continue
+        if token.type == tokenize.NEWLINE:
+            start = True
+        elif start:
+            line, column = token.start
+            if token.string == "@":
+                decorator = decorator or line
+            else:
+                if token.string in ("def", "class", "async"):
+                    byte_column = len(lines[line - 1][:column].encode("utf-8"))
+                    declarations[(line, byte_column)] = (index, decorator or line)
+                decorator = None
+            start = False
+    return declarations
+
+
+def _source_coordinates(raw):
+    """Token columns count characters; AST columns count UTF-8 bytes after the BOM."""
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+    if codecs.lookup(encoding).name not in ("utf-8", "utf-8-sig", "ascii"):
+        raise ValueError("UNSUPPORTED_COORDINATES")
+    source = raw.decode("utf-8-sig")
+    starts = [3 if raw.startswith(codecs.BOM_UTF8) else 0]
+    starts.extend(m.end() for m in re.finditer(rb"\r\n|[\r\n]", raw))
+    lines = re.split(r"\r\n|[\r\n]", source)
+    tokens = list(tokenize.generate_tokens(io.StringIO(source, newline=None).readline))
+    headers = token_index(tokens, lines)
+    def position(pair):
+        line, column = pair
+        return starts[line-1] + len(lines[line-1][:column].encode("utf-8"))
+    def span(node):
+        return [starts[node.lineno-1]+node.col_offset, starts[node.end_lineno-1]+node.end_col_offset]
+    def declaration(node):
+        index, first = headers[(node.lineno, node.col_offset)]
+        name = next(t for t in tokens[index+1:index+5] if t.type == tokenize.NAME and t.string != "def")
+        if unicodedata.normalize("NFKC", name.string) != node.name:
+            raise ValueError("IDENTIFIER_COORDINATES")
+        full = span(node)
+        if node.decorator_list:
+            line = lines[first-1]
+            indent = len(line)-len(line.lstrip(" \t\f"))
+            if first >= node.lineno or line[indent:indent+1] != "@":
+                raise ValueError("DECORATOR_COORDINATES")
+            full[0] = position((first,indent))
+        return {"identifier_span":[position(name.start),position(name.end)], "declaration_span":full}
+    return span, declaration
+
+
+def _unique_module_functions(records, tree):
+    # Overapproximate every lexical binding anywhere in the file. This can abstain
+    # on unrelated scopes but avoids assigning a shadowed name to a declaration.
+    bindings = {}
+    for node, *_ in records:
+        names = []
+        if isinstance(node, DECLARATIONS):
+            names = [node.name]
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names = [node.id]
+        elif isinstance(node, ast.arg):
+            names = [node.arg]
+        elif isinstance(node, ast.alias):
+            if node.name == "*":
+                return set()
+            names = [node.asname or node.name.partition(".")[0]]
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            names = node.names
+        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar, ast.type_param)):
+            names = [node.name]
+        elif isinstance(node, ast.MatchMapping):
+            names = [node.rest]
+        for name in names:
+            bindings[name] = bindings.get(name, 0) + 1
+    return {n.name for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef))
+            and bindings[n.name] == 1 and not n.decorator_list}
+
+
+def _analyze(raw, path, sha, budgets, structural=False):
     result = _base(path, sha, len(raw), budgets)
     try:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
@@ -214,6 +299,18 @@ def _analyze(raw, path, sha, budgets):
             parent = units[unit['parent_id']]
             if parent['status'] == 'COMPLETE':
                 parent['status'] = 'PARTIAL'
+    if structural:
+        try:
+            span, declaration = _source_coordinates(raw)
+            annotations = {owner:declaration(node) for node, owner, _, _ in records if isinstance(node, DECLARATIONS)}
+        except (StopIteration, IndexError, KeyError, ValueError, tokenize.TokenError, SyntaxError):
+            result.update(status="UNSUPPORTED", reason="UNSUPPORTED_COORDINATES")
+            result["AST_COVERAGE"]["status"] = result["status"]
+            return _finish(result)
+        for owner, annotation in annotations.items():
+            units[owner].update(annotation)
+        unique_functions = _unique_module_functions(records, tree)
+        targets = {u["name"]:u["id"] for u in units.values() if u["parent_id"] == module_id}
     declarations = []
     relations = []
     omitted = 0
@@ -242,10 +339,17 @@ def _analyze(raw, path, sha, budgets):
                               'aliases': [{'name': _public(a.name), 'asname': _public(a.asname) if a.asname else None} for a in node.names],
                               'resolution': 'AMBIGUOUS' if any(a.name == '*' for a in node.names) else 'UNRESOLVED',
                               'reason': 'NO_IMPORT_RESOLUTION_OR_EXECUTION'})
+            if structural:
+                relations[-1].update(statement_span=span(node), conditional=conditional,
+                                     alias_spans=[span(alias) for alias in node.names])
         elif isinstance(node, ast.Call):
             relations.append({**fact, 'kind': 'calls', 'expression': _expression(node.func),
                               'resolution': 'UNRESOLVED' if isinstance(node.func, ast.Name) and node.func.id != 'getattr' else 'AMBIGUOUS',
                               'reason': 'CALLEE_CANDIDATE_ONLY_NO_RUNTIME_TARGET'})
+            if structural and isinstance(node.func, ast.Name) and node.func.id in unique_functions and node.func.id in targets:
+                relations[-1].update(resolution="RESOLVED_STATIC", reason="UNIQUE_LEXICAL_MODULE_NAME_ONLY",
+                                     to_id=targets[node.func.id], reference_span=span(node.func),
+                                     target_semantics="LEXICAL_NAME_REFERENCE_ONLY")
     declarations.sort(key=lambda r: (r['line'], r['column'], r['node'], r['id']))
     relations.sort(key=lambda r: (r['line'], r['column'], r['kind'], canonical(r)))
     result['units'] = sorted(units.values(), key=lambda r: (r['line'], r['column'], r['node'], r['id']))
@@ -268,7 +372,7 @@ def analyze_source(source_root, relative_path, expected_sha256, *, budgets=None)
     return analyze_captured(raw, relative_path, expected_sha256, budgets=budgets)
 
 
-def analyze_captured(raw, relative_path, expected_sha256, *, budgets=None):
+def analyze_captured(raw, relative_path, expected_sha256, *, budgets=None, structural=False):
     """Analyze immutable supplied bytes; no source pathname admission is implied."""
     budgets = _budgets(budgets)
     path_parts(relative_path)
@@ -276,7 +380,7 @@ def analyze_captured(raw, relative_path, expected_sha256, *, budgets=None):
         raise AdmissionError('INVALID_CAPTURED_BYTES')
     started = time.perf_counter()
     payload = canonical({'raw_hex': raw.hex(), 'path': relative_path,
-                         'sha': expected_sha256, 'budgets': budgets})
+                         'sha': expected_sha256, 'budgets': budgets, 'structural': structural})
     result = None
     # File-backed output avoids unbounded communicate() buffering of child stdout.
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
@@ -411,13 +515,18 @@ def page(report, kind='declarations', cursor=None, limit=100):
             'items': rows}
 
 
-def _write_transport(result, budgets):
+def _write_transport(result, budgets, total_limit=None):
     """Bound each source-ordered transport page before writing any of its bytes."""
     maximum = budgets['output_bytes']
+    written = 0
     def emit(frame):
+        nonlocal written
         body = canonical(frame)
         if len(body) + 1 > maximum:
             raise ValueError('OUTPUT_PAGE_BYTE_LIMIT')
+        written += len(body) + 1
+        if total_limit is not None and written > total_limit:
+            raise ValueError('TOTAL_TRANSPORT_LIMIT')
         sys.stdout.buffer.write(body + b'\n')
     emit({'transport':SCHEMA, 'header':{k:v for k,v in result.items() if k not in ('units','declarations','relations')}})
     for kind in ('units','declarations','relations'):
@@ -491,8 +600,9 @@ def _worker():
     if len(raw) > budgets['bytes'] or digest(raw) != payload['sha']:
         return 2
     path_parts(payload['path'])
-    result = _analyze(raw, payload['path'], payload['sha'], budgets)
-    _write_transport(result, budgets)
+    result = _analyze(raw, payload['path'], payload['sha'], budgets, payload.get('structural', False))
+    limit = min(budgets['output_bytes'], 8 * 1024 * 1024) if payload.get('structural') else None
+    _write_transport(result, budgets, limit)
     return 0
 
 

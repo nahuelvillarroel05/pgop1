@@ -1,0 +1,237 @@
+"""Experimental JSON-lines index and claims for an initialized PGOPCore workspace.
+
+Run python -I -m pgopcore.structural_index from a registered NTFS workspace.
+Each request reacquires its authorized inputs. The parse cache lasts one session.
+"""
+import json
+import sys
+import time
+from collections import defaultdict
+from pathlib import PurePosixPath
+
+from . import panel_views, workspace as ws, workspace_search
+from .runtime.candidate import static_ast_v2 as v2
+from .structural_claims import EXTRACTOR, verify
+
+FILE_OUTPUT = 2 * 1024 * 1024
+INDEX_OUTPUT = 12 * 1024 * 1024
+UPDATE_SECONDS = 30
+GRAMMAR = [sys.implementation.name, sys.version.split()[0]]
+ERRORS = (ValueError, OSError, ws.WorkspaceError)
+
+
+def module_name(path):
+    parts = list(PurePosixPath(path).with_suffix("").parts)
+    if len(parts) > 1 and parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts) if all(p.isidentifier() for p in parts) else None
+
+
+def project_facts(report, module):
+    units = {u["id"]:u for u in report["units"]}
+    def name(unit):
+        return module if unit["parent_id"] is None else module + "." + unit["qualified_name"]
+    declarations = []
+    for d in report["declarations"]:
+        parent = units[d["parent_id"]]
+        declarations.append({**{k:d[k] for k in ("id","node","parent_id","conditional","identifier_span","declaration_span")},
+                             "qualified":name(d), "parent":name(parent),
+                             "logical_id":v2.digest(v2.canonical([report["source"]["path"],module,
+                                 [(s["node"],s["name"]) for s in d["scope_chain"]],d["node"],d["name"]]))})
+    relations = []
+    for r in report["relations"]:
+        row = {k:v for k,v in r.items() if k not in ("rule_version","scope")}
+        row["scope"] = name(units[r["scope_id"]])
+        if r["kind"] == "imports" and r["level"] and r["module"] is None:
+            row["module"] = ""
+        relations.append(row)
+    coverage = dict(report["AST_COVERAGE"])
+    # V2 can redact long identifiers. A masked name cannot support a negative lookup.
+    if any(u["name"] == "WITHHELD" for u in units.values()) or any(
+        r["kind"] == "imports" and (r["module"] == "WITHHELD" or any(
+            a["name"] == "WITHHELD" or a["asname"] == "WITHHELD" for a in r["aliases"])) for r in relations):
+        coverage["status"] = "WITHHELD_IDENTIFIER"
+    return {"module":module, "module_id":next((u["id"] for u in units.values() if u["parent_id"] is None),None),
+            "coverage":coverage, "declarations":declarations, "relations":relations}
+
+
+def resolve_imports(files, paths, *, partial_catalog=False):
+    """Resolve spelled module paths in the explicitly registered regular-package graph."""
+    candidates = defaultdict(list)
+    for path in paths:
+        candidates[module_name(path)].append(path)
+    for path, facts in files.items():
+        package = facts["module"].split(".")
+        if PurePosixPath(path).name != "__init__.py":
+            package.pop()
+        for r in facts["relations"]:
+            if r["kind"] != "imports":
+                continue
+            level = r["level"]
+            base = package[:len(package)-level+1] if 0 < level <= len(package) else []
+            names = ([a["name"] for a in r["aliases"]] if r["module"] is None
+                     else [".".join(base + ([r["module"]] if r["module"] else []))])
+            targets = []
+            for module in names:
+                chain = module.split(".")
+                state, reason, target = "UNRESOLVED", "MODULE_OUTSIDE_REGISTERED_GRAPH", None
+                if level > len(package):
+                    reason = "RELATIVE_BEYOND_PACKAGE"
+                elif r["conditional"] or any(a["name"] == "*" for a in r["aliases"]):
+                    state, reason = "AMBIGUOUS", "CONDITIONAL_OR_STAR"
+                elif any(len(candidates.get(".".join(chain[:i]), [])) > 1 for i in range(1,len(chain)+1)):
+                    state, reason = "AMBIGUOUS", "DUPLICATE_MODULE"
+                elif partial_catalog:
+                    reason = "INCOMPLETE_REGISTRY_SCAN"
+                elif len(candidates.get(module, [])) == 1:
+                    match = candidates[module][0]
+                    parents = ["/".join(chain[:i]) + "/__init__.py" for i in range(1,len(chain))]
+                    if level:
+                        parents.extend("/".join(package[:i]) + "/__init__.py" for i in range(1,len(package)+1))
+                    if all(p in files and files[p]["coverage"]["status"] == "COMPLETE" for p in [match,*parents]):
+                        state, reason, target = "RESOLVED_STATIC", "REGISTERED_MODULE_PATH_ONLY", match
+                    else:
+                        reason = "INCOMPLETE_PACKAGE"
+                targets.append({"module":module,"target":target,"resolution":state,"reason":reason})
+            r["targets"] = targets
+            states = {t["resolution"] for t in targets}
+            r["resolution"] = states.pop() if len(states) == 1 else "AMBIGUOUS"
+            r["reason"] = "REGISTERED_MODULE_PATHS_ONLY"
+
+
+class Session:
+    def __init__(self):
+        self.cache = {}
+        self.authority = None
+
+    def source(self, registry, row, budgets, stats):
+        path = row["path"]
+        module = module_name(path)
+        facts = raw = None
+        envelope = {"extractor":EXTRACTOR,"grammar":GRAMMAR,"budgets":budgets,
+                    "scope":"ONE_REGISTERED_FILE","path":path,"module":module,"sha256":None,
+                    "capture_id":None,"observed_at":None, "coverage":{"status":"SOURCE_UNAVAILABLE"}}
+        try:
+            if not module:
+                raise ValueError("UNSUPPORTED_MODULE_PATH")
+            _, raw, _ = workspace_search.capture_file(registry.root,path,row=row)
+            panel_views.guard(raw,path)
+            sha = v2.digest(raw)
+            capture = v2.digest(v2.canonical([self.authority,path,row["identity"],row["times"],sha]))
+            envelope.update(sha256=sha,capture_id=capture,observed_at=ws.now())
+            if len(raw) > budgets["bytes"]:
+                raise ValueError("INPUT_BYTE_BUDGET")
+            key = v2.digest(v2.canonical([self.authority,path,row["identity"],sha,EXTRACTOR,GRAMMAR,
+                                          budgets,row["policy"],ws.search.CODE_SHA256,FILE_OUTPUT]))
+            entry = self.cache.get(path)
+            if entry and entry[0] == key:
+                stats["reused"] += 1
+                facts = json.loads(entry[1])
+            else:
+                self.cache.pop(path,None)
+                stats["parsed"] += 1
+                report = v2.analyze_captured(raw,path,sha,budgets=budgets,structural=True)
+                facts = project_facts(report,module)
+                encoded = v2.canonical(facts)
+                if len(encoded) > FILE_OUTPUT:
+                    raise ValueError("FILE_OUTPUT_LIMIT")
+                if facts["coverage"]["status"] == "COMPLETE":
+                    used = sum(len(v[1]) for p,v in self.cache.items() if p != path)
+                    if used + len(encoded) <= INDEX_OUTPUT:
+                        self.cache[path] = (key,encoded)
+            envelope["coverage"] = dict(facts["coverage"])
+            if envelope["coverage"]["status"] == "COMPLETE":
+                envelope["coverage"]["inspected_span"] = [0,len(raw)]
+        except ERRORS as exc:
+            self.cache.pop(path,None)
+            facts = None
+            code = ws.classify(exc)["code"]
+            envelope["coverage"] = {"status":code}
+        return envelope, facts, raw
+
+    def run(self, request):
+        if not isinstance(request,dict) or request.get("op") not in ("index","claim"):
+            raise ValueError("INVALID_OPERATION")
+        claim_op = request["op"] == "claim"
+        fields = {"op","budgets"} | ({"claim","path","capture_id"} if claim_op else set())
+        if set(request)-fields or claim_op and not isinstance(request.get("path"),str):
+            raise ValueError("INVALID_REQUEST")
+        budgets = v2._budgets(request.get("budgets"))
+        stats = {"parsed":0,"reused":0}
+        path = request.get("path")
+        mode = "PINNED_CAPTURE" if "capture_id" in request else "CURRENT_AT_INDIVIDUAL_READ"
+        absent = {"path":path,"module":None,"sha256":None,"capture_id":None,"observed_at":None,"mode":mode,
+                  "extractor":EXTRACTOR,"grammar":GRAMMAR,"scope":"ONE_REGISTERED_FILE",
+                  "budgets":budgets,"coverage":{"status":"SOURCE_UNAVAILABLE"}}
+        try:
+            if not ws.search.code_matches():
+                raise ValueError("CODE_CHANGED")
+            with ws.discover() as reg:
+                authority = [reg.root.path,list(reg.root.ids[-1]),list(reg.journal.ids[-1])]
+                if self.authority != authority:
+                    self.cache.clear()
+                    self.authority = authority
+                rows = {r["path"]:r for r in reg.value["rows"] if r["status"]=="REGISTERED" and r["path"].endswith(".py")}
+                for expired in self.cache.keys() - rows.keys():
+                    del self.cache[expired]
+                if claim_op:
+                    if path not in rows:
+                        return verify(request.get("claim"),None,None,absent)
+                    envelope, facts, raw = self.source(reg,rows[path],budgets,stats)
+                    envelope["mode"] = mode
+                    if mode == "PINNED_CAPTURE" and request["capture_id"] != envelope["capture_id"]:
+                        facts = None
+                        envelope["coverage"] = {"status":"CAPTURE_MISMATCH"}
+                    return verify(request.get("claim"),facts,raw,envelope)
+                files, captures = {}, {}
+                used = 0
+                stop = time.monotonic() + UPDATE_SECONDS
+                for p,row in rows.items():
+                    if time.monotonic() >= stop or used >= INDEX_OUTPUT:
+                        captures[p] = {"coverage":{"status":"UPDATE_BUDGET"}}
+                        continue
+                    envelope, facts, _ = self.source(reg,row,budgets,stats)
+                    captures[p] = envelope
+                    if facts is not None:
+                        size = len(v2.canonical(facts))
+                        if used + size > INDEX_OUTPUT:
+                            captures[p]["coverage"] = {"status":"INDEX_OUTPUT_LIMIT"}
+                            continue
+                        used += size
+                        files[p] = facts
+                resolve_imports(files,rows,partial_catalog=bool((reg.value["scan"] or {}).get("partial")))
+                return {"scope":"INDIVIDUALLY_REVALIDATED_REGISTERED_PYTHON","registry_revision":reg.revision,
+                        "registry_scan":reg.value["scan"],"files":files,"captures":captures,"stats":stats,
+                        "cache_bytes":sum(len(v[1]) for v in self.cache.values())}
+        except ERRORS as exc:
+            self.cache.clear()
+            absent["coverage"] = {"status":ws.classify(exc)["code"]}
+            if claim_op:
+                return verify(request.get("claim"),None,None,absent)
+            raise
+
+
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("DUPLICATE_FIELD")
+    return result
+
+
+def main():
+    session = Session()
+    stream = sys.stdin.buffer
+    while line := stream.readline(16385):
+        try:
+            if len(line) > 16384:
+                while not line.endswith(b"\n") and (line := stream.readline(16385)):
+                    pass
+                raise ValueError("REQUEST_BYTE_LIMIT")
+            result = session.run(json.loads(line,object_pairs_hook=unique_fields))
+        except (ValueError, TypeError, RecursionError, OSError, ws.WorkspaceError):
+            result = {"error":"INVALID_OR_UNAVAILABLE_REQUEST"}
+        print(v2.canonical(result).decode("ascii"),flush=True)
+
+
+if __name__ == "__main__":
+    main()
