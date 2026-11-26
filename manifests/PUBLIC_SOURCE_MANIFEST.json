@@ -69,8 +69,8 @@
     },
     {
       "path": "cli/pgopcore/context_local_store.py",
-      "bytes": 13172,
-      "sha256": "4d3cf73edc826936d049a001fb3c2acc982e401c04c1f1b03887eec4e8b7f2d6"
+      "bytes": 13201,
+      "sha256": "40c9b1d74c2732199e918c6c394dbde742507809401e50ed5c4fbb59c1822441"
     },
     {
       "path": "cli/pgopcore/context_references.py",
@@ -159,8 +159,8 @@
     },
     {
       "path": "cli/pgopcore/runtime/candidate/selection_contract_v1.py",
-      "bytes": 5507,
-      "sha256": "a5fad53872460531741d2af2dd3c01778f607ecc66e481f85c7255b63633b430"
+      "bytes": 5902,
+      "sha256": "487df36eb19f44973a0864e18e06650c3ebe0e55fc013376d5862e5133aca7ed"
     },
     {
       "path": "cli/pgopcore/runtime/candidate/static_ast_v2.py",
@@ -185,7 +185,7 @@
     {
       "path": "cli/pgopcore/search.py",
       "bytes": 8132,
-      "sha256": "e46c55d471a6dbbcb361ab829ba7a9dd8269a4fba489053464a72cf89f7468c1"
+      "sha256": "fb44efc356a40c857ea6ab778eed47a7322491d808467a37f75ce32b01c1c97b"
     },
     {
       "path": "cli/pgopcore/search_contract.py",
@@ -289,8 +289,8 @@
     },
     {
       "path": "docs/WORKSPACE_CONTRACT.md",
-      "bytes": 12125,
-      "sha256": "11f80782160581027246a1482cfd6b5913ef2ef3f9950021e9b2363cbf5e21e7"
+      "bytes": 12357,
+      "sha256": "3d92d4c1ba8dce3e5e624268e4d1b3ea898df585a02b66a76c84068907d17bf9"
     },
     {
       "path": "examples/engineering-synthetic/README.md",
@@ -310,7 +310,7 @@
     {
       "path": "manifests/SOURCE_PROVENANCE.json",
       "bytes": 31126,
-      "sha256": "ef4dfca1cc4d05920dcc5909fe595d6cad845ff64dbd4e5eac8fc339aabee8ea"
+      "sha256": "fd36c37e6462590e4527313899af6b59a1ca8d281e978f979373b0920037c1e4"
     },
     {
       "path": "pg_i7_mcp/__init__.py",
@@ -609,8 +609,8 @@
     },
     {
       "path": "tests/test_source_policy.py",
-      "bytes": 1112,
-      "sha256": "234476414987160e6934ec4fe445c2e2bd4ba532b183d82d712a8dcc5c65cc50"
+      "bytes": 1208,
+      "sha256": "0eab74d0719447bdc0605527e9c5f83bb5c82846c8d86156b2859f59875352e4"
     },
     {
       "path": "tests/test_user_first.py",

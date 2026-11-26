@@ -47,7 +47,7 @@ def store_parent(raw):
     drive, parts = path_parts(raw, current_directory=True)
     path = canonical(drive, parts)
     for index, part in enumerate(parts):
-        if not excluded_name(part):
+        if not part.startswith(".") and not excluded_name(part):
             continue
         if part.casefold() == "appdata" and len(parts) > index + 1:
             _, profile = ws.profile_paths()

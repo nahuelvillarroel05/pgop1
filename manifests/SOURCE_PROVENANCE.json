@@ -486,7 +486,7 @@
       "source_sha256": "a25f8a66a394a9bad2640d654325eace538090bd88fef9c5a4dbb198f9961dfc",
       "license": "Apache-2.0",
       "transformation": "013-B source admission or hash-pinned dependency profile",
-      "current_sha256": "a5fad53872460531741d2af2dd3c01778f607ecc66e481f85c7255b63633b430"
+      "current_sha256": "487df36eb19f44973a0864e18e06650c3ebe0e55fc013376d5862e5133aca7ed"
     }
   ],
   "context_local_derivation": {

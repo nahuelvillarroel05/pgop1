@@ -27,7 +27,12 @@ RESTRICTED_DATA = re.compile(r"(?:^|[^a-z0-9])(?:gold|holdout|datasets?|corpus|c
 
 def name_reason(name):
     lower = name.casefold()
-    if (lower in RESERVED or lower.startswith((".env", ".git")) and lower != ".github"
+    # A compound dataset name is still protected. Ordinary Python symbols such as
+    # golden_test.py are distinguished from collections, exports and their directories.
+    collection = (not lower.endswith(".py") and
+                  (any(term in lower for term in ("dataset", "corpus", "checkpoint", "holdout", "gold"))
+                   or "." in lower and "model" in lower))
+    if (collection or lower in RESERVED or lower.startswith((".env", ".git")) and lower != ".github"
             or CREDENTIAL.search(lower) or RESTRICTED_DATA.search(lower) or "answer_key" in lower):
         return "PROTECTED_NAME"
     if lower in GENERATED:
