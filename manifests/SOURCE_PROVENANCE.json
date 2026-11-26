@@ -485,9 +485,9 @@
       "source_path": "runtime/candidate/static_ast_v2.py",
       "source_oid": "49827bd1b6f9b900cd6bc01773a9c1a055915f59",
       "source_sha256": "1e991a18f324d2c8d2f9f81dd446afc299b4d5a3519c8024caa5cd55175ade56",
-      "transformation": "013-C candidate adaptation",
+      "transformation": "013-C candidate adaptation; 013-D candidate adaptation",
       "license": "Apache-2.0",
-      "current_sha256": "9204bf5480d21faf75c9fbf4c1a1ed5d2ca3d9c9e4043e39d9aea943bfda6272"
+      "current_sha256": "0a3fe29051cec4203f5a72b2b8bead43709a5132fc15498d0d00474794652913"
     }
   ],
   "context_local_derivation": {

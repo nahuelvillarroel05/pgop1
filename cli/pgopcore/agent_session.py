@@ -58,7 +58,8 @@ class AgentSession:
         try:
             if self.closed:
                 return {**meta, "error": "SESSION_CLOSED"}
-            if len(v2.canonical(request)) + 1 > LIMITS["input_bytes"]:
+            encoded = json.dumps(request, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            if len(encoded.encode("utf-8", errors="surrogatepass")) + 1 > LIMITS["input_bytes"]:
                 return {**meta, "error": "REQUEST_BYTE_LIMIT"}
             if "session_id" in request and request["session_id"] != self.session_id:
                 return {**meta, "error": "SESSION_MISMATCH"}
