@@ -68,7 +68,13 @@ class AgentSession:
             request = {k: v for k, v in request.items() if k not in ("request_id", "session_id")}
             op = request.get("op")
             if op in ("index", "claim"):
-                return {**self.engine.run(request), **meta}
+                result = self.engine.run(request)
+                if meta:
+                    result.update(meta)
+                    if op == "claim":
+                        result.pop("evidence_sha256")
+                        result["evidence_sha256"] = v2.digest(v2.canonical(result))
+                return result
             deadline = time.monotonic() + LIMITS["seconds"]
 
             def stopped():
