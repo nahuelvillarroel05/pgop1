@@ -11,30 +11,50 @@ def qualified(value):
     return isinstance(value, str) and all(p.isidentifier() for p in value.split("."))
 
 
-def predicate(claim):
+def predicate_error(claim):
+    """Return a corrective message for the existing predicate grammar."""
     if not isinstance(claim, dict):
-        return False
+        return "claim must be an object with a kind field"
     kind = claim.get("kind")
     if kind == "import":
-        return (set(claim) == {"kind","scope","module","level","name","alias"}
-                and qualified(claim["scope"]) and (qualified(claim["name"]) or claim["name"] == "*")
-                and (claim["alias"] is None or isinstance(claim["alias"],str) and claim["alias"].isidentifier())
-                and type(claim["level"]) is int and claim["level"] >= 0
-                and (claim["level"] == 0 and claim["module"] is None or qualified(claim["module"])
-                     or claim["level"] > 0 and claim["module"] == ""))
-    if kind not in ("symbol","location") or not qualified(claim.get("qualified")):
-        return False
+        if set(claim) != {"kind", "scope", "module", "level", "name", "alias"}:
+            return "claim import requires exactly kind, scope, module, level, name, alias"
+        if not qualified(claim["scope"]):
+            return "claim.scope must be a dotted Python name including the file module"
+        if not (qualified(claim["name"]) or claim["name"] == "*"):
+            return "claim.name must be a dotted Python name or '*'"
+        if not (claim["alias"] is None or isinstance(claim["alias"], str) and claim["alias"].isidentifier()):
+            return "claim.alias must be a Python identifier or null"
+        level, module = claim["level"], claim["module"]
+        if type(level) is not int or level < 0:
+            return "claim.level must be a nonnegative integer"
+        if not (level == 0 and module is None or qualified(module) or level > 0 and module == ""):
+            return "claim.module must be a dotted Python name, null at level 0, or empty with a positive level"
+        return None
+    if kind not in ("symbol", "location"):
+        return "claim.kind must be symbol, location, or import"
+    if not qualified(claim.get("qualified")):
+        return "claim.qualified must be a dotted Python name including the file module"
     fields = {"kind","qualified"}
     if "node" in claim:
         if claim["node"] not in ("ClassDef","FunctionDef","AsyncFunctionDef"):
-            return False
+            return "claim.node must be ClassDef, FunctionDef, or AsyncFunctionDef"
         fields.add("node")
     if kind == "location" and ("start" in claim or "end" in claim):
         fields.update(("start","end"))
         if not (type(claim.get("start")) is int and type(claim.get("end")) is int
                 and 0 <= claim["start"] < claim["end"]):
-            return False
-    return set(claim) == fields
+            return "claim.start and claim.end must both be integer byte offsets with 0 <= start < end"
+    if set(claim) != fields:
+        allowed = "kind, qualified, optional node"
+        if kind == "location":
+            allowed += ", optional start and end together"
+        return "claim has unexpected fields; use " + allowed
+    return None
+
+
+def predicate(claim):
+    return predicate_error(claim) is None
 
 
 def verify(claim, facts, raw, envelope, *, candidates=0):

@@ -7,7 +7,7 @@ import time
 from uuid import uuid4
 
 from . import panel_views, workspace_search
-from .structural_claims import UNKNOWN, predicate, verify
+from .structural_claims import UNKNOWN, predicate_error, verify
 from .structural_index import ERRORS, Session, v2
 
 LIMITS = {
@@ -113,25 +113,39 @@ class AgentSession:
     def _verify(self, request, deadline, stopped):
         claims = request.get("claims")
         profile = request.get("profile", "compact")
-        if (not isinstance(claims, list) or not 0 < len(claims) <= LIMITS["claims"]
-                or profile not in ("compact", "full")):
-            return {"error": "INVALID_PROFILE_OR_CLAIM_COUNT"}
+        corrections = []
+        if not isinstance(claims, list) or not 0 < len(claims) <= LIMITS["claims"]:
+            corrections.append(f"claims must be an array of 1 to {LIMITS['claims']} claim objects")
+        if profile not in ("compact", "full"):
+            corrections.append("profile must be compact or full")
+        if corrections:
+            return {"error": "INVALID_PROFILE_OR_CLAIM_COUNT", "corrections": corrections}
         budgets = v2._budgets(request.get("budgets"))
         groups, rows, captures, bindings = defaultdict(list), {}, {}, {}
         ids = Counter(item["id"] for item in claims if isinstance(item, dict) and short_id(item.get("id")))
         for ix, item in enumerate(claims):
             valid_id = isinstance(item, dict) and short_id(item.get("id"))
-            if (not valid_id or ids[item["id"]] != 1
-                    or set(item) - {"id", "path", "claim", "capture_id"}
-                    or not isinstance(item.get("path"), str)
-                    or ("capture_id" in item and not short_id(item["capture_id"]))
-                    or not predicate(item.get("claim"))):
+            if not isinstance(item, dict):
+                correction = "item must be an object with id, path, and claim"
+            elif not valid_id:
+                correction = "id must be 1 to 64 ASCII letters, digits, periods, underscores, or hyphens"
+            elif ids[item["id"]] != 1:
+                correction = "id must be unique within claims"
+            elif set(item) - {"id", "path", "claim", "capture_id"}:
+                correction = "item has unexpected fields; use id, path, claim, and optional capture_id"
+            elif not isinstance(item.get("path"), str):
+                correction = "path must be a registered workspace-relative source path string"
+            elif "capture_id" in item and not short_id(item["capture_id"]):
+                correction = "capture_id must be 1 to 64 ASCII letters, digits, periods, underscores, or hyphens"
+            else:
+                correction = predicate_error(item.get("claim"))
+            if correction is not None:
                 rows[ix] = {"id": item["id"] if valid_id else None, "verdict": UNKNOWN,
-                            "reason": "INVALID_CLAIM", "position": ix}
+                            "reason": "INVALID_CLAIM", "position": ix, "correction": correction}
                 continue
             groups[item["path"]].append((ix, item))
         if len(groups) > LIMITS["files"]:
-            return {"error": "FILE_COUNT_LIMIT"}
+            return {"error": "FILE_COUNT_LIMIT", "corrections": [f"use at most {LIMITS['files']} distinct paths per batch"]}
 
         stats = Counter(acquisitions=0, source_bytes=0, parsed=0, reused=0, batches=1)
         try:
@@ -197,7 +211,7 @@ class AgentSession:
             return full
         compact = []
         for row in results:
-            item = {k: row[k] for k in ("id", "path", "verdict", "reason", "position", "candidate_count") if k in row}
+            item = {k: row[k] for k in ("id", "path", "verdict", "reason", "position", "correction", "candidate_count") if k in row}
             if "evidence" in row:
                 item["spans"] = [[e["start"], e["end"]] for e in row["evidence"]]
             compact.append(item)
