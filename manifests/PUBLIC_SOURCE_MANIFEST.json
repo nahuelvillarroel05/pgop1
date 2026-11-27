@@ -59,13 +59,13 @@
     },
     {
       "path": "cli/pgopcore/agent_mcp.py",
-      "bytes": 7030,
-      "sha256": "87cfb2f3a10ad0179832a947c3dc12038cd51495085e89e69f291204ac9b64ba"
+      "bytes": 7197,
+      "sha256": "b6d86642b5153aa8c8ac851033b48eee1a5e4633a64cf73657c5c6b4e265403e"
     },
     {
       "path": "cli/pgopcore/agent_session.py",
-      "bytes": 12655,
-      "sha256": "6566143628f0918011b3b167b7a77ce06562dcea93858460ca7bce9cf137b6c8"
+      "bytes": 12877,
+      "sha256": "813ad2c59ed2df57aba0edf158765a3df8b39bc4541c61a8e154750abc7a6cd7"
     },
     {
       "path": "cli/pgopcore/cli.py",
@@ -209,8 +209,8 @@
     },
     {
       "path": "cli/pgopcore/structural_claims.py",
-      "bytes": 5940,
-      "sha256": "300a1169ba71e43238b23450473557f0fba10b1c28c8fc1cc7344efcb8539ded"
+      "bytes": 7641,
+      "sha256": "eaa5bea1160fc74631aed03826ef2b0f24c215874073034278cce2f3613ed27b"
     },
     {
       "path": "cli/pgopcore/structural_index.py",
@@ -385,7 +385,7 @@
     {
       "path": "pyproject.toml",
       "bytes": 1046,
-      "sha256": "10a668cf1fed8b989b7e2c9f9eadf39fd8daccddcc5c5046a2c1db18b032d553"
+      "sha256": "931ff0811ce64b9c740ab581e75f9691e6fc3dafb513aa32888be1fe407b2e30"
     },
     {
       "path": "releases/windows/0.1.0a12.post3/ABRIR_PANEL.md",
@@ -634,8 +634,8 @@
     },
     {
       "path": "tests/test_structural_pilot.py",
-      "bytes": 5433,
-      "sha256": "3c8e638eaf749b3c32f382234db20fe4a674cf974f1a0cb2b17af32d7b175bdc"
+      "bytes": 6761,
+      "sha256": "ec0173651d81e7e18da9eb74d08938fdf978eba79d4739011d1d920cb414515d"
     },
     {
       "path": "tests/test_user_first.py",

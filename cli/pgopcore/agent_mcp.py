@@ -64,7 +64,7 @@ VERIFY_INPUT = object_schema(
         ),
     },
     profile={"type": "string", "enum": ["compact", "full"], "default": "compact",
-             "description": "compact gives verdicts, spans and a receipt ID. full also gives interval hashes and capture metadata."},
+             "description": "compact gives preferred_evidence with byte offsets and hashes; join row.path to sources for source sha256. On PARTIAL inspect row.path at read_hint.locations or search locally if empty. Hints are non-exhaustive. full gives the underlying evidence and capture metadata."},
 )
 VERIFY_INPUT["examples"] = [
     {"claims": [{"id": "s", "path": "pkg/mod.py", "claim": {"kind": "symbol", "qualified": "pkg.mod.run"}}]},

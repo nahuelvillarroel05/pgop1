@@ -91,3 +91,24 @@ class StructuralTests(unittest.TestCase):
         result = verify({**query,"start":start,"end":end},data,raw,context)
         self.assertEqual(result["verdict"],"SUPPORTED")
         self.assertEqual(result["evidence"][0]["sha256"],ast_v2.digest(b"f"))
+
+    def test_ambiguous_evidence_retains_identifiers_and_bounds_declarations(self):
+        data, raw = facts("m.py", "def f(): pass\n" * 3)
+        query = {"kind":"symbol", "qualified":"m.f"}
+        result = verify(query, data, raw, {"coverage":data["coverage"]}, candidates=2)
+        self.assertEqual(result["verdict"], "INSUFFICIENT_EVIDENCE")
+        self.assertEqual((result["candidate_count"], result["truncated"]), (3, True))
+        self.assertEqual(result["preferred_roles"], ["candidate_declaration"])
+        self.assertEqual([raw[s["start"]:s["end"]] for s in result["evidence"]],
+                         [b"f", b"f", b"def f(): pass", b"def f(): pass"])
+
+    def test_partial_existence_has_only_a_nonexhaustive_read_hint(self):
+        data, raw = facts("m.py", "a=1\n"*20 + "def f(): pass\n", unit_nodes=5)
+        result = verify({"kind":"location", "qualified":"m.f"}, data, raw,
+                        {"coverage":data["coverage"]}, candidates=8)
+        self.assertEqual((result["verdict"],result["evidence"]), ("INSUFFICIENT_EVIDENCE", []))
+        hint = result["read_hint"]
+        self.assertFalse(hint["exhaustive"])
+        span, = hint["locations"]
+        self.assertEqual(raw[span["start"]:span["end"]], b"def f(): pass")
+        self.assertEqual(span["sha256"], ast_v2.digest(b"def f(): pass"))

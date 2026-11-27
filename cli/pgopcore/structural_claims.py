@@ -57,17 +57,48 @@ def predicate(claim):
     return predicate_error(claim) is None
 
 
+def matching_declarations(claim, facts):
+    subject = claim["qualified"]
+    module = facts["module"]
+    if subject.startswith(module + "."):
+        subject = module + "." + unicodedata.normalize("NFKC", subject[len(module)+1:])
+    return [d for d in facts["declarations"] if d["qualified"] == subject
+            and ("node" not in claim or d["node"] == claim["node"])
+            and ("start" not in claim or d["identifier_span"] == [claim["start"], claim["end"]])]
+
+
 def verify(claim, facts, raw, envelope, *, candidates=0):
     """Only the acquiring service supplies facts and source bytes."""
-    def result(verdict, reason, spans=(), candidate_count=None):
+    def result(verdict, reason, spans=(), **details):
         evidence = [{"role":role,"start":start,"end":end,"sha256":ast_v2.digest(raw[start:end])}
                     for role,(start,end) in spans]
         row = {**envelope, "claim":claim, "verdict":verdict, "reason":reason, "evidence":evidence}
-        if candidate_count is not None:
-            row["candidate_count"] = candidate_count
+        row.update(details)
+        if candidates and evidence:
+            roles = {
+                "DECLARATION_MATCH": ["declaration", "identifier"] if "start" in claim else ["declaration"],
+                "MODULE_CAPTURE": ["module"], "SYNTACTIC_IMPORT": ["statement"],
+                "MULTIPLE_DECLARATIONS": ["candidate_declaration"],
+                "COMPLETE_FILE_NO_MATCH": ["inspected_file"],
+            }
+            row["preferred_roles"] = roles[reason]
         return {**row, "evidence_sha256":ast_v2.digest(ast_v2.canonical(row))}
     if not predicate(claim):
         return result(UNKNOWN,"UNSUPPORTED_PREDICATE")
+    if candidates and facts and envelope["coverage"]["status"] == "PARTIAL":
+        # V2 retains declarations of complete units even when a sibling or parent
+        # exceeds its unit budget. These locations guide a read, never a verdict.
+        hits = [] if claim["kind"] == "import" else matching_declarations(claim, facts)
+        hints = []
+        for hit in hits[:candidates]:
+            start, end = hit["declaration_span"]
+            hints.append({"start": start, "end": end, "sha256": ast_v2.digest(raw[start:end])})
+        return result(UNKNOWN, "PARTIAL", read_hint={
+            "action": "INSPECT_SOURCE", "reason": "UNIT_NODE_LIMIT",
+            "pending_units": envelope["coverage"]["pending_units"],
+            "locations": hints, "known_matches": len(hits), "truncated": len(hits) > candidates,
+            "exhaustive": False, "retry_same_capture_and_budgets": False,
+        })
     if facts is None or envelope["coverage"]["status"] != "COMPLETE":
         return result(UNKNOWN,envelope["coverage"]["status"])
     mod = facts["module"]
@@ -75,7 +106,7 @@ def verify(claim, facts, raw, envelope, *, candidates=0):
     subject = claim["scope"] if kind == "import" else claim["qualified"]
     # Python normalizes lexical identifiers. The module is pinned by its file path;
     # the written fields of import clauses retain their exact token spelling.
-    if subject.startswith(mod + "."):
+    if kind == "import" and subject.startswith(mod + "."):
         subject = mod + "." + unicodedata.normalize("NFKC", subject[len(mod)+1:])
     if subject != mod and not subject.startswith(mod + "."):
         return result(UNKNOWN,"OUTSIDE_FILE_MODULE")
@@ -91,15 +122,14 @@ def verify(claim, facts, raw, envelope, *, candidates=0):
             return result("SUPPORTED","SYNTACTIC_IMPORT", [("statement",hit["statement_span"]),
                                                             ("alias",hit["alias_spans"][index])])
     else:
-        matches = [d for d in facts["declarations"] if d["qualified"] == subject
-                   and ("node" not in claim or d["node"] == claim["node"])]
-        if "start" in claim:
-            matches = [d for d in matches if d["identifier_span"] == [claim["start"],claim["end"]]]
+        matches = matching_declarations(claim, facts)
         if len(matches) > 1:
             if candidates and all(d["identifier_span"] is not None for d in matches[:candidates]):
-                return result(UNKNOWN, "MULTIPLE_DECLARATIONS",
-                              [("candidate_identifier", d["identifier_span"]) for d in matches[:candidates]],
-                              candidate_count=len(matches))
+                visible = matches[:candidates]
+                spans = [("candidate_identifier", d["identifier_span"]) for d in visible]
+                spans.extend(("candidate_declaration", d["declaration_span"]) for d in visible)
+                return result(UNKNOWN, "MULTIPLE_DECLARATIONS", spans,
+                              candidate_count=len(matches), truncated=len(matches) > candidates)
             return result(UNKNOWN,"MULTIPLE_DECLARATIONS")
         if matches:
             hit = matches[0]

@@ -211,9 +211,12 @@ class AgentSession:
             return full
         compact = []
         for row in results:
-            item = {k: row[k] for k in ("id", "path", "verdict", "reason", "position", "correction", "candidate_count") if k in row}
+            item = {k: row[k] for k in ("id", "path", "verdict", "reason", "position", "correction",
+                                        "candidate_count", "truncated", "read_hint") if k in row}
             if "evidence" in row:
                 item["spans"] = [[e["start"], e["end"]] for e in row["evidence"]]
+                if roles := row.get("preferred_roles"):
+                    item["preferred_evidence"] = [e for e in row["evidence"] if e["role"] in roles]
             compact.append(item)
         return {
             "profile": "compact", "scope": full["scope"], "receipt_id": receipt_id,
