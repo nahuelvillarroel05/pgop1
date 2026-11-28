@@ -1,0 +1,70 @@
+"""Bounded JSONL front end for a registered PGOPCore workspace."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+from pgopcore.agent_session import AgentSession, LIMITS
+from pgopcore.structural_index import unique_fields
+
+OPS = frozenset(("verify_claims", "get_evidence", "session_status", "close_session"))
+FRAME_LIMIT = LIMITS["input_bytes"]
+
+
+def frame(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\n"
+
+
+class MinimalVerifier:
+    def __init__(self, root):
+        self.session = AgentSession(root)
+        self.request_bytes = self.response_bytes = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.session.__exit__(*args)
+
+    def dispatch(self, line, *, cancelled=None):
+        self.request_bytes += len(line)
+        if len(line) > FRAME_LIMIT:
+            response = {"error": "REQUEST_BYTE_LIMIT"}
+        elif not line.endswith(b"\n"):
+            response = {"error": "INCOMPLETE_FRAME"}
+        else:
+            try:
+                data = json.loads(line.decode("utf-8"), object_pairs_hook=unique_fields)
+                if not isinstance(data, dict) or not isinstance(data.get("op"), str) or data["op"] not in OPS:
+                    response = {"error": "INVALID_OPERATION_OR_FIELDS"}
+                else:
+                    response = self.session.run(data, cancelled=cancelled, _wire_size=len(line))
+            except (UnicodeError, ValueError, RecursionError):
+                response = {"error": "INVALID_REQUEST"}
+        output = frame(response)
+        if len(output) > LIMITS["output_bytes"]:
+            output = frame({"error": "RESPONSE_BYTE_LIMIT", **{k: response[k] for k in ("session_id", "request_id") if k in response}})
+        self.response_bytes += len(output)
+        return output
+
+    def run(self, request, *, cancelled=None):
+        return json.loads(self.dispatch(frame(request), cancelled=cancelled))
+
+
+def serve(root, source, sink):
+    with MinimalVerifier(root) as verifier:
+        while line := source.readline(FRAME_LIMIT + 1):
+            output = verifier.dispatch(line)
+            try:
+                sink.write(output)
+                sink.flush()
+            except BrokenPipeError:
+                return
+            if len(line) > FRAME_LIMIT or verifier.session.closed:
+                return
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("registered_root", type=Path)
+    serve(parser.parse_args().registered_root.resolve(strict=True), sys.stdin.buffer, sys.stdout.buffer)
