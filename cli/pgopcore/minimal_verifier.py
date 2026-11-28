@@ -1,5 +1,8 @@
 """Bounded JSONL front end for a registered PGOPCore workspace."""
 import argparse
+import errno
+import os
+import stat
 import json
 from pathlib import Path
 import sys
@@ -58,7 +61,16 @@ def serve(root, source, sink):
             try:
                 sink.write(output)
                 sink.flush()
-            except BrokenPipeError:
+            except OSError as exc:
+                # Windows CRT can report EINVAL for a write to a disconnected pipe.
+                if not isinstance(exc, BrokenPipeError) and not (
+                        os.name == "nt" and exc.errno == errno.EINVAL
+                        and stat.S_ISFIFO(os.fstat(sink.fileno()).st_mode)):
+                    raise
+                if sink is sys.stdout.buffer:
+                    # Prevent the interpreter from retrying the failed buffered flush at exit.
+                    with open(os.devnull, "wb") as discard:
+                        os.dup2(discard.fileno(), sink.fileno())
                 return
             if len(line) > FRAME_LIMIT or verifier.session.closed:
                 return
