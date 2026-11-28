@@ -144,7 +144,8 @@ class Session:
                 stats["acquisitions"] += 1
             _, raw, _ = workspace_search.capture_file(registry.root,path,row=row)
             guard(raw,path)
-            sha = v2.digest(raw)
+            # capture_file has just compared the digest of these bytes with the row.
+            sha = row["sha256"]
             capture = v2.digest(v2.canonical([self.authority,path,row["identity"],row["times"],sha]))
             envelope.update(sha256=sha,capture_id=capture,observed_at=ws.now())
             if len(raw) > budgets["bytes"]:
@@ -166,7 +167,8 @@ class Session:
                 encoded = v2.canonical(facts)
                 if len(encoded) > FILE_OUTPUT:
                     raise ValueError("FILE_OUTPUT_LIMIT")
-                if facts["coverage"]["status"] == "COMPLETE":
+                # Only deterministic parser outcomes under this exact budget are reusable.
+                if facts["coverage"]["status"] in ("COMPLETE", "PARTIAL", "PARSE_FAILED"):
                     used = sum(len(v[1]) for p,v in self.cache.items() if p != path)
                     if used + len(encoded) <= INDEX_OUTPUT:
                         self.cache[path] = (key,encoded)
