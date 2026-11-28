@@ -6,7 +6,8 @@ from threading import Lock
 import time
 from uuid import uuid4
 
-from . import panel_views, workspace_search
+from .source_guard import guard
+from . import workspace_search
 from .structural_claims import UNKNOWN, predicate_error, verify
 from .structural_index import ERRORS, Session, v2
 
@@ -246,7 +247,7 @@ class AgentSession:
                     self._stats["acquisitions"] += 1
                     self._stats["source_bytes"] += row["bytes"]
                     _, raw, _ = workspace_search.capture_file(reg.root, path, row=row)
-                    panel_views.guard(raw, path)
+                    guard(raw, path)
         except ERRORS:
             return {"error": "RECEIPT_UNAVAILABLE"}
         if stopped():

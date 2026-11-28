@@ -2,7 +2,7 @@
 from . import context_local as local, context_local_store as store
 from . import workspace as ws, workspace_search as search
 from .panel import guarded_project
-from .panel_views import guard
+from .source_guard import guard
 
 PROFILE = "pgop.context-references.v1"
 VERIFIED = "CURRENT_VERIFIED"

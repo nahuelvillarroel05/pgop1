@@ -10,7 +10,8 @@ from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import PurePosixPath
 
-from . import panel_views, workspace as ws, workspace_search
+from .source_guard import guard
+from . import workspace as ws, workspace_search
 from .runtime.candidate import static_ast_v2 as v2
 from .structural_claims import EXTRACTOR, verify
 
@@ -142,7 +143,7 @@ class Session:
             if "acquisitions" in stats:
                 stats["acquisitions"] += 1
             _, raw, _ = workspace_search.capture_file(registry.root,path,row=row)
-            panel_views.guard(raw,path)
+            guard(raw,path)
             sha = v2.digest(raw)
             capture = v2.digest(v2.canonical([self.authority,path,row["identity"],row["times"],sha]))
             envelope.update(sha256=sha,capture_id=capture,observed_at=ws.now())
