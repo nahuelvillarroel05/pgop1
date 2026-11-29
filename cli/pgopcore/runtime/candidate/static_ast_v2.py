@@ -447,7 +447,7 @@ def analyze_captured(raw, relative_path, expected_sha256, *, budgets=None, struc
         result.update(status='RESOURCE_ERROR', reason=reason)
         result['AST_COVERAGE']['status'] = 'RESOURCE_ERROR'
         result = _finish(result)
-    validate_report(result)
+    _validate_report(result, 'CPython.ast+compile-no-execution', raw=raw if structural else None)
     result['execution_metrics'] = {'elapsed_seconds': time.perf_counter()-started,
                                    'memory_isolation': 'NOT_IMPLEMENTED', 'memory_bytes': None}
     return result
@@ -458,7 +458,81 @@ def validate_report(report):
     return _validate_report(report, 'CPython.ast+compile-no-execution')
 
 
-def _validate_report(report, expected_parser, *, check=lambda: None):
+def _validate_inventory(report, units, raw, check):
+    """Inventory, scope and evidence invariants of a completed enumeration."""
+    size = report['source']['bytes']
+    def bounds(value, outer):
+        if (type(value) is not list or len(value) != 2 or any(type(i) is not int for i in value)
+                or not outer[0] <= value[0] < value[1] <= outer[1]):
+            raise ValueError('INVALID_EVIDENCE_SPAN')
+        return value
+
+    roots = [u for u in units.values() if u['parent_id'] is None]
+    if (len(roots) != 1 or roots[0]['node'] != 'Module' or roots[0]['scope_chain'] != []
+            or (roots[0]['line'], roots[0]['column']) != (0, 0)
+            or (roots[0]['name'], roots[0]['qualified_name']) != ('<module>', '<module>')):
+        raise ValueError('INVALID_MODULE_ROOT')
+    declared = set()
+    incomplete_parents = set()
+    for u in units.values():
+        check()
+        if u['owned_nodes'] < 1 or (u['own_status'] == 'COMPLETE') != (u['owned_nodes'] <= report['budgets']['unit_nodes']):
+            raise ValueError('INVALID_UNIT_BUDGET')
+        parent_id = u['parent_id']
+        if parent_id is None:
+            continue
+        parent = units[parent_id]
+        if u['status'] != 'COMPLETE':
+            incomplete_parents.add(parent_id)
+        chain = parent['scope_chain']
+        if parent['parent_id'] is not None:
+            chain = [*chain, {k: parent[k] for k in ('name', 'line', 'column', 'node')}]
+        if (u['node'] not in ('ClassDef', 'FunctionDef', 'AsyncFunctionDef')
+                or u['scope_chain'] != chain or u['qualified_name'] != '.'.join([s['name'] for s in chain]+[u['name']])):
+            raise ValueError('INVALID_SCOPE_CHAIN')
+        if u['own_status'] == 'COMPLETE':
+            declared.add(u['id'])
+        if raw is not None or 'declaration_span' in u or 'identifier_span' in u:
+            span = bounds(u['declaration_span'], parent.get('declaration_span', (0,size)))
+            a,z = bounds(u['identifier_span'], span)
+            if raw is not None:
+                spelled = raw[a:z].decode('utf-8')
+                if not spelled.isidentifier() or _public(unicodedata.normalize('NFKC', spelled)) != u['name']:
+                    raise ValueError('INVALID_IDENTIFIER_BINDING')
+    rows = report['declarations']
+    if (len(rows) != len(declared) or {d['id'] for d in rows} != declared
+            or report['total_detected'] != len(units)-1 or report['omitted_by_budget'] != len(units)-1-len(declared)):
+        raise ValueError('INCOMPLETE_DECLARATION_INVENTORY')
+    for u in units.values():
+        expected = u['own_status']
+        if expected == 'COMPLETE' and u['id'] in incomplete_parents:
+            expected = 'PARTIAL'
+        if u['status'] != expected:
+            raise ValueError('INVALID_SCOPE_COVERAGE')
+    definitions = set()
+    for r in report['relations']:
+        check()
+        scope = units[r['scope_id']]
+        outer = scope.get('declaration_span', (0,size))
+        if r['kind'] == 'defines':
+            target = r['scope_id']
+            if (target not in declared or target in definitions or r['from_id'] != scope['parent_id']
+                    or r['to_id'] != target):
+                raise ValueError('INVALID_DEFINITION_EDGE')
+            definitions.add(target)
+        if r['kind'] == 'imports' and (raw is not None or 'statement_span' in r):
+            statement = bounds(r['statement_span'], outer)
+            if not r['aliases'] or len(r['alias_spans']) != len(r['aliases']):
+                raise ValueError('INVALID_IMPORT_SPANS')
+            for span in r['alias_spans']:
+                bounds(span, statement)
+        if 'reference_span' in r:
+            bounds(r['reference_span'], outer)
+    if definitions != declared:
+        raise ValueError('MISSING_DEFINITION_EDGE')
+
+
+def _validate_report(report, expected_parser, *, check=lambda: None, raw=None):
     required = {'schema', 'source', 'source_sha256', 'parser', 'python_version',
                 'budgets', 'status', 'PYTHON_SYNTAX', 'AST_COVERAGE', 'declarations',
                 'relations', 'units', 'total_detected', 'returned', 'remaining',
@@ -521,6 +595,7 @@ def _validate_report(report, expected_parser, *, check=lambda: None):
                 or units[row['scope_id']]['own_status'] != 'COMPLETE'):
             raise ValueError('INVALID_RELATION')
     if report['status'] in ('COMPLETE', 'PARTIAL'):
+        _validate_inventory(report, units, raw, check)
         unknown = sum(u['own_status'] != 'COMPLETE' for u in units.values())
         if (report['PYTHON_SYNTAX'] != 'PASS'
                 or report['total_detected'] != len(report['declarations']) + report['omitted_by_budget']

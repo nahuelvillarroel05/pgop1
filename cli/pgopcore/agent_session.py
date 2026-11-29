@@ -25,7 +25,7 @@ def short_id(value, limit=64):
             and all(c.isalnum() or c in "-_." for c in value))
 
 
-def request_size(request):
+def bounded_request_frame(request):
     # Direct Python callers can supply objects larger than a wire frame. Bound
     # strings, collection traversal, cycles and integers before JSON encoding.
     left = LIMITS["input_bytes"]
@@ -42,8 +42,15 @@ def request_size(request):
             for item in value:
                 inspect(item, depth + 1)
     inspect(request, 0)
-    return len(json.dumps(request, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-               .encode("utf-8", errors="surrogatepass")) + 1
+    frame = bytearray()
+    encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    for part in encoder.iterencode(request):
+        encoded = part.encode("utf-8", errors="surrogatepass")
+        if len(frame) + len(encoded) + 1 > LIMITS["input_bytes"]:
+            raise ValueError("REQUEST_BYTE_LIMIT")
+        frame.extend(encoded)
+    frame.append(10)
+    return bytes(frame)
 
 
 class AgentSession:
@@ -76,6 +83,7 @@ class AgentSession:
         self._receipts.clear()
 
     def run(self, request, *, cancelled=None, _wire_size=None):
+        started = time.monotonic()
         if not isinstance(request, dict):
             return {"error": "INVALID_REQUEST"}
         meta = {}
@@ -84,8 +92,9 @@ class AgentSession:
                 return {"error": "INVALID_REQUEST_ID"}
             meta["request_id"] = request["request_id"]
         try:
-            if (_wire_size if _wire_size is not None else request_size(request)) > LIMITS["input_bytes"]:
+            if _wire_size is not None and _wire_size > LIMITS["input_bytes"]:
                 return {**meta, "error": "REQUEST_BYTE_LIMIT"}
+            bounded_request_frame(request)
         except (ValueError, TypeError, RecursionError, OverflowError):
             return {**meta, "error": "REQUEST_BYTE_LIMIT"}
         if "session_id" in request and request["session_id"] != self.session_id:
@@ -101,7 +110,7 @@ class AgentSession:
                 return {**meta, "error": "SESSION_CLOSED"}
             op = request.get("op")
             epoch = self.engine.begin()
-            deadline = time.monotonic() + (UPDATE_SECONDS if op == "index" else LIMITS["seconds"])
+            deadline = started + (UPDATE_SECONDS if op == "index" else LIMITS["seconds"])
 
             def stopped():
                 if self._closing.is_set() or cancelled is not None and cancelled.is_set():

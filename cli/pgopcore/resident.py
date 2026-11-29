@@ -169,7 +169,7 @@ class Resident:
                         raise WorkerFailure("OWNER_VALIDATION_LIMIT")
                     return json.loads(page, object_pairs_hook=wire.unique)
                 report = ast_v2._read_transport(io.BytesIO(payload), budgets, decode=decode)
-                ast_v2._validate_report(report, "CPython.ast+compile-no-execution", check=check_time)
+                ast_v2._validate_report(report, "CPython.ast+compile-no-execution", check=check_time, raw=raw)
                 if (report["source"] != dict(path=path, sha256=sha, bytes=len(raw))
                         or report["budgets"] != budgets or report["python_version"] != sys.version.split()[0]):
                     raise ValueError("REPORT_BINDING")

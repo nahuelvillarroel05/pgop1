@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import sys
 
-from pgopcore.agent_session import AgentSession, LIMITS
+from pgopcore.agent_session import AgentSession, LIMITS, bounded_request_frame
 from pgopcore.backend_options import add_backend_option
 from pgopcore.structural_index import unique_fields
 
@@ -52,7 +52,11 @@ class MinimalVerifier:
         return output
 
     def run(self, request, *, cancelled=None):
-        return json.loads(self.dispatch(frame(request), cancelled=cancelled))
+        try:
+            line = bounded_request_frame(request)
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            return {"error": "REQUEST_BYTE_LIMIT"}
+        return json.loads(self.dispatch(line, cancelled=cancelled))
 
 
 def serve(root, source, sink, *, backend="one-shot"):
