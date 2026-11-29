@@ -2,14 +2,16 @@
 from collections import Counter, OrderedDict, defaultdict
 import json
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 import time
 from uuid import uuid4
+from weakref import finalize
 
 from .source_guard import guard
 from . import workspace_search
-from .structural_claims import UNKNOWN, predicate_error, verify
-from .structural_index import ERRORS, Session, v2
+from .structural_claims import UNKNOWN, predicate_error
+from .structural_index import ERRORS, Session, UPDATE_SECONDS, v2
+from .resident import WorkerFailure
 
 LIMITS = {
     "claims": 16, "files": 8, "input_bytes": 16384, "source_bytes": 1048576,
@@ -23,27 +25,54 @@ def short_id(value, limit=64):
             and all(c.isalnum() or c in "-_." for c in value))
 
 
+def request_size(request):
+    # Direct Python callers can supply objects larger than a wire frame. Bound
+    # strings, collection traversal, cycles and integers before JSON encoding.
+    left = LIMITS["input_bytes"]
+    def inspect(value, depth):
+        nonlocal left
+        left -= max(1, len(value)) if isinstance(value, str) else 1
+        if left < 0 or depth > 80 or isinstance(value, int) and value.bit_length() > LIMITS["input_bytes"] * 4:
+            raise ValueError("REQUEST_BYTE_LIMIT")
+        if isinstance(value, dict):
+            for k, v in value.items():
+                inspect(k, depth + 1)
+                inspect(v, depth + 1)
+        elif isinstance(value, (tuple, list)):
+            for item in value:
+                inspect(item, depth + 1)
+    inspect(request, 0)
+    return len(json.dumps(request, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+               .encode("utf-8", errors="surrogatepass")) + 1
+
+
 class AgentSession:
     """Pin the starting directory and the first admitted root/journal identity."""
 
-    def __init__(self, root=None):
-        self.engine = Session(start=str(Path.cwd() if root is None else Path(root).absolute()))
+    def __init__(self, root=None, *, backend="one-shot"):
+        self.engine = Session(start=str(Path.cwd() if root is None else Path(root).absolute()), backend=backend)
         self.session_id = uuid4().hex
         self.closed = False
         self._lock = Lock()
+        self._closing = Event()
         self._receipts = OrderedDict()
         self._stats = Counter(acquisitions=0, source_bytes=0, parsed=0, reused=0, batches=0)
+        self._release = finalize(self, self.engine.close) if self.engine.worker is not None else None
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_):
+        self._closing.set()
         with self._lock:
             self._close()
 
     def _close(self):
         self.closed = True
-        self.engine.cache.clear()
+        if self._release is None:
+            self.engine.close()
+        else:
+            self._release()
         self._receipts.clear()
 
     def run(self, request, *, cancelled=None, _wire_size=None):
@@ -54,39 +83,52 @@ class AgentSession:
             if not short_id(request["request_id"]):
                 return {"error": "INVALID_REQUEST_ID"}
             meta["request_id"] = request["request_id"]
-        if not self._lock.acquire(blocking=False):
+        try:
+            if (_wire_size if _wire_size is not None else request_size(request)) > LIMITS["input_bytes"]:
+                return {**meta, "error": "REQUEST_BYTE_LIMIT"}
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            return {**meta, "error": "REQUEST_BYTE_LIMIT"}
+        if "session_id" in request and request["session_id"] != self.session_id:
+            return {**meta, "error": "SESSION_MISMATCH"}
+        request = {k: v for k, v in request.items() if k not in ("request_id", "session_id")}
+        closing = request == {"op": "close_session"}
+        if closing:
+            self._closing.set()
+        if not self._lock.acquire(blocking=closing):
             return {**meta, "error": "SESSION_BUSY"}
         try:
             if self.closed:
                 return {**meta, "error": "SESSION_CLOSED"}
-            if _wire_size is None:
-                encoded = json.dumps(request, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-                _wire_size = len(encoded.encode("utf-8", errors="surrogatepass")) + 1
-            if _wire_size > LIMITS["input_bytes"]:
-                return {**meta, "error": "REQUEST_BYTE_LIMIT"}
-            if "session_id" in request and request["session_id"] != self.session_id:
-                return {**meta, "error": "SESSION_MISMATCH"}
-            request = {k: v for k, v in request.items() if k not in ("request_id", "session_id")}
             op = request.get("op")
+            epoch = self.engine.begin()
+            deadline = time.monotonic() + (UPDATE_SECONDS if op == "index" else LIMITS["seconds"])
+
+            def stopped():
+                if self._closing.is_set() or cancelled is not None and cancelled.is_set():
+                    return "CANCELLED"
+                if time.monotonic() >= deadline:
+                    return "DEADLINE_EXCEEDED"
+                if self.engine.worker is not None and self.engine.worker.failures != epoch:
+                    return "WORKER_LOST"
+                return None
+
+            def check():
+                reason = stopped()
+                if reason:
+                    raise WorkerFailure(reason)
+
             if op in ("index", "claim"):
-                result = self.engine.run(request)
+                result = self.engine.run(request, deadline=deadline, check=check)
                 if meta:
                     result.update(meta)
                     if op == "claim":
                         result.pop("evidence_sha256")
                         result["evidence_sha256"] = v2.digest(v2.canonical(result))
+                check()
                 return result
-            deadline = time.monotonic() + LIMITS["seconds"]
-
-            def stopped():
-                if cancelled is not None and cancelled.is_set():
-                    return "CANCELLED"
-                if time.monotonic() >= deadline:
-                    return "DEADLINE_EXCEEDED"
-                return None
 
             if op == "verify_claims" and set(request) <= {"op", "claims", "profile", "budgets"}:
-                result = self._verify(request, deadline, stopped)
+                result = self._verify(request, deadline, stopped, check)
             elif op == "get_evidence" and set(request) == {"op", "receipt_id"}:
                 result = self._evidence(request["receipt_id"], stopped)
             elif op == "session_status" and set(request) == {"op"}:
@@ -94,13 +136,19 @@ class AgentSession:
                     "state": "OPEN", "limits": dict(LIMITS), "stats": dict(self._stats),
                     "cache_bytes": sum(len(v[1]) for v in self.engine.cache.values()),
                     "receipt_bytes": sum(len(v[1]) for v in self._receipts.values()),
+                    "backend": self.engine.backend,
                 }
+                if self.engine.worker is not None:
+                    result["worker"] = self.engine.worker.status()
             elif op == "close_session" and set(request) == {"op"}:
                 self._close()
                 result = {"state": "CLOSED"}
             else:
                 result = {"error": "INVALID_OPERATION_OR_FIELDS"}
             return {**result, **meta, "session_id": self.session_id}
+        except WorkerFailure as exc:
+            self.engine.cache.clear()
+            return {**meta, "session_id": self.session_id, "error": str(exc)}
         except (*ERRORS, TypeError, RecursionError, OverflowError):
             return {**meta, "error": "INVALID_OR_UNAVAILABLE_REQUEST"}
         finally:
@@ -111,7 +159,7 @@ class AgentSession:
         for ix, item in items:
             rows[ix] = {"id": item["id"], "verdict": UNKNOWN, "reason": reason}
 
-    def _verify(self, request, deadline, stopped):
+    def _verify(self, request, deadline, stopped, check):
         claims = request.get("claims")
         profile = request.get("profile", "compact")
         corrections = []
@@ -163,7 +211,7 @@ class AgentSession:
                             self._reject(rows, items, reason)
                             continue
                         stats["source_bytes"] += row["bytes"]
-                        capture, facts, raw = self.engine.source(reg, row, budgets, stats, deadline=deadline)
+                        capture, facts, raw = self.engine.source(reg, row, budgets, stats, deadline=deadline, check=check)
                         reason = stopped()
                         if reason or capture["capture_id"] is None:
                             self._reject(rows, items, reason or capture["coverage"]["status"])
@@ -177,15 +225,14 @@ class AgentSession:
                             if pinned and item["capture_id"] != capture["capture_id"]:
                                 envelope["coverage"] = {"status": "CAPTURE_MISMATCH"}
                                 view = None
-                            result = verify(item["claim"], view, raw, envelope, candidates=LIMITS["candidates_per_claim"])
+                            result = self.engine.verify(item["claim"], view, raw, envelope, candidates=LIMITS["candidates_per_claim"])
                             rows[ix] = {"id": item["id"], "path": path, **{
                                 k: value for k, value in result.items() if k not in capture or value != capture[k]
                             }}
         except ERRORS:
             self.engine.cache.clear()
         self._stats.update(stats)
-        if stopped() == "CANCELLED":
-            return {"error": "CANCELLED"}
+        check()
         for items in groups.values():
             self._reject(rows, [(ix, item) for ix, item in items if ix not in rows],
                          stopped() or "SOURCE_UNAVAILABLE")
@@ -202,16 +249,25 @@ class AgentSession:
         raw = v2.canonical(full)
         if len(raw) + 512 > LIMITS["output_bytes"]:
             return {"error": "RESPONSE_BYTE_LIMIT"}
+        response = full if profile == "full" else self._compact(full)
         if receipt_id is not None:
             stored = v2.canonical({"full": full, "bindings": bindings})
+            if len(stored) > LIMITS["receipt_bytes"]:
+                return {"error": "RESPONSE_BYTE_LIMIT"}
+            digest = v2.digest(stored)
+            check()
             while self._receipts and (len(self._receipts) >= LIMITS["receipts"]
                   or sum(len(value[1]) for value in self._receipts.values()) + len(stored) > LIMITS["receipt_bytes"]):
                 self._receipts.popitem(last=False)
-            self._receipts[receipt_id] = (v2.digest(stored), stored)
-        if profile == "full":
-            return full
+            self._receipts[receipt_id] = (digest, stored)
+        else:
+            check()
+        return response
+
+    @staticmethod
+    def _compact(full):
         compact = []
-        for row in results:
+        for row in full["results"]:
             item = {k: row[k] for k in ("id", "path", "verdict", "reason", "position", "correction",
                                         "candidate_count", "truncated", "read_hint") if k in row}
             if "evidence" in row:
@@ -220,10 +276,10 @@ class AgentSession:
                     item["preferred_evidence"] = [e for e in row["evidence"] if e["role"] in roles]
             compact.append(item)
         return {
-            "profile": "compact", "scope": full["scope"], "receipt_id": receipt_id,
+            "profile": "compact", "scope": full["scope"], "receipt_id": full.get("receipt_id"),
             "sources": {path: {"sha256": value["sha256"], "capture_id": value["capture_id"]}
-                        for path, value in captures.items()},
-            "results": compact, "summary": summary,
+                        for path, value in full["captures"].items()},
+            "results": compact, "summary": full["summary"],
         }
 
     def _evidence(self, receipt_id, stopped):

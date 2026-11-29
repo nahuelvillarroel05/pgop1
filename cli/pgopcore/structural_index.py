@@ -4,16 +4,19 @@ Run python -I -m pgopcore.structural_index from a registered NTFS workspace.
 Each request reacquires its authorized inputs. The parse cache lasts one session.
 """
 import json
+import os
 import sys
 import time
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import PurePosixPath
 
 from .source_guard import guard
 from . import workspace as ws, workspace_search
 from .runtime.candidate import static_ast_v2 as v2
 from .structural_claims import EXTRACTOR, verify
+from .backend_options import BACKENDS
+from .resident import WorkerFailure
 
 FILE_OUTPUT = 2 * 1024 * 1024
 INDEX_OUTPUT = 12 * 1024 * 1024
@@ -29,10 +32,17 @@ def module_name(path):
     return ".".join(parts) if all(p.isidentifier() for p in parts) else None
 
 
-def project_facts(report, module):
+def project_facts(report, module, *, check=lambda: None):
     units = {u["id"]:u for u in report["units"]}
+    name_bytes_left = FILE_OUTPUT
     def name(unit):
-        return module if unit["parent_id"] is None else module + "." + unit["qualified_name"]
+        nonlocal name_bytes_left
+        check()
+        qualified = module if unit["parent_id"] is None else module + "." + unit["qualified_name"]
+        name_bytes_left -= len(qualified)
+        if name_bytes_left < 0:
+            raise ValueError("FILE_OUTPUT_LIMIT")
+        return qualified
     declarations = []
     for d in report["declarations"]:
         parent = units[d["parent_id"]]
@@ -108,10 +118,39 @@ def resolve_imports(files, paths, *, partial_catalog=False):
 
 
 class Session:
-    def __init__(self, *, start=None):
+    def __init__(self, *, start=None, backend="one-shot"):
+        if backend not in BACKENDS:
+            raise ValueError("UNKNOWN_BACKEND")
+        self.backend = backend
+        self.worker = None
+        if backend == "resident":
+            from .resident import Resident
+            self.worker = Resident()
+        self.losses = 0
         self.cache = {}
         self.authority = None
         self.start = start
+
+    def begin(self):
+        if self.worker is not None:
+            losses = self.worker.poll()
+            if losses != self.losses:
+                self.cache.clear()
+                self.losses = losses
+        return self.losses
+
+    def close(self):
+        if self.worker is not None:
+            self.worker.close()
+        self.cache.clear()
+
+    def verify(self, claim, facts, raw, envelope, *, candidates=0):
+        try:
+            return verify(claim, facts, raw, envelope, candidates=candidates)
+        except (KeyError, IndexError, TypeError, AttributeError, RecursionError, OverflowError):
+            if self.worker is not None:
+                self.worker.invalid_report()
+            raise
 
     @contextmanager
     def registry(self):
@@ -130,14 +169,17 @@ class Session:
                 del self.cache[expired]
             yield reg, rows
 
-    def source(self, registry, row, budgets, stats, *, deadline=None):
+    def source(self, registry, row, budgets, stats, *, deadline=None, check=lambda: None):
         path = row["path"]
         module = module_name(path)
         facts = raw = None
         envelope = {"extractor":EXTRACTOR,"grammar":GRAMMAR,"budgets":budgets,
                     "scope":"ONE_REGISTERED_FILE","path":path,"module":module,"sha256":None,
                     "capture_id":None,"observed_at":None, "coverage":{"status":"SOURCE_UNAVAILABLE"}}
+        if self.worker is not None:
+            envelope["backend"] = self.backend
         try:
+            check()
             if not module:
                 raise ValueError("UNSUPPORTED_MODULE_PATH")
             if "acquisitions" in stats:
@@ -150,7 +192,7 @@ class Session:
             envelope.update(sha256=sha,capture_id=capture,observed_at=ws.now())
             if len(raw) > budgets["bytes"]:
                 raise ValueError("INPUT_BYTE_BUDGET")
-            key = v2.digest(v2.canonical([self.authority,path,row["identity"],sha,EXTRACTOR,GRAMMAR,
+            key = v2.digest(v2.canonical([self.authority,path,row["identity"],sha,EXTRACTOR,self.backend,GRAMMAR,
                                           budgets,row["policy"],ws.search.CODE_SHA256,FILE_OUTPUT]))
             entry = self.cache.get(path)
             if entry and entry[0] == key:
@@ -158,13 +200,34 @@ class Session:
                 facts = json.loads(entry[1])
             else:
                 self.cache.pop(path,None)
-                remaining = None if deadline is None else deadline - time.monotonic()
-                if remaining is not None and remaining <= 0:
-                    raise ValueError("DEADLINE_EXCEEDED")
+                stop = time.monotonic() + budgets["timeout_seconds"]
+                if deadline is not None:
+                    stop = min(stop, deadline)
+                def check_capture():
+                    check()
+                    if time.monotonic() >= stop:
+                        raise WorkerFailure("WORKER_TIMEOUT")
                 stats["parsed"] += 1
-                report = v2.analyze_captured(raw,path,sha,budgets=budgets,structural=True,timeout=remaining)
-                facts = project_facts(report,module)
-                encoded = v2.canonical(facts)
+                slot = nullcontext()
+                if os.name == "nt":
+                    from ._worker_job import active_slot
+                    slot = active_slot(check_capture)
+                with slot:
+                    if self.worker is None:
+                        remaining = stop - time.monotonic()
+                        report = v2.analyze_captured(raw,path,sha,budgets=budgets,structural=True,timeout=remaining)
+                    else:
+                        report = self.worker.analyze(raw,path,sha,budgets,check_capture)
+                check()
+                projection_check = check_capture if self.worker is not None else check
+                try:
+                    facts = project_facts(report,module,check=projection_check)
+                    encoded = v2.canonical(facts)
+                except (KeyError, IndexError, TypeError, AttributeError, RecursionError, OverflowError):
+                    if self.worker is not None:
+                        self.worker.invalid_report()
+                    raise
+                projection_check()
                 if len(encoded) > FILE_OUTPUT:
                     raise ValueError("FILE_OUTPUT_LIMIT")
                 # Only deterministic parser outcomes under this exact budget are reusable.
@@ -182,7 +245,7 @@ class Session:
             envelope["coverage"] = {"status":code}
         return envelope, facts, raw
 
-    def run(self, request):
+    def run(self, request, *, deadline=None, check=lambda: None):
         if not isinstance(request,dict) or request.get("op") not in ("index","claim"):
             raise ValueError("INVALID_OPERATION")
         claim_op = request["op"] == "claim"
@@ -201,20 +264,21 @@ class Session:
                 if claim_op:
                     if path not in rows:
                         return verify(request.get("claim"),None,None,absent)
-                    envelope, facts, raw = self.source(reg,rows[path],budgets,stats)
+                    envelope, facts, raw = self.source(reg,rows[path],budgets,stats,deadline=deadline,check=check)
                     envelope["mode"] = mode
                     if mode == "PINNED_CAPTURE" and request["capture_id"] != envelope["capture_id"]:
                         facts = None
                         envelope["coverage"] = {"status":"CAPTURE_MISMATCH"}
-                    return verify(request.get("claim"),facts,raw,envelope)
+                    return self.verify(request.get("claim"),facts,raw,envelope)
                 files, captures = {}, {}
                 used = 0
                 stop = time.monotonic() + UPDATE_SECONDS
                 for p,row in rows.items():
+                    check()
                     if time.monotonic() >= stop or used >= INDEX_OUTPUT:
                         captures[p] = {"coverage":{"status":"UPDATE_BUDGET"}}
                         continue
-                    envelope, facts, _ = self.source(reg,row,budgets,stats)
+                    envelope, facts, _ = self.source(reg,row,budgets,stats,deadline=stop,check=check)
                     captures[p] = envelope
                     if facts is not None:
                         size = len(v2.canonical(facts))
@@ -273,8 +337,12 @@ def serve(stream, output, session):
 
 def main():
     # Keep the historical module as the JSONL entry point.
+    import argparse
     from .agent_session import AgentSession
-    with AgentSession() as session:
+    from .backend_options import add_backend_option
+    parser = argparse.ArgumentParser()
+    add_backend_option(parser)
+    with AgentSession(backend=parser.parse_args().backend) as session:
         serve(sys.stdin.buffer, sys.stdout.buffer, session)
 
 

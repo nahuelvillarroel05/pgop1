@@ -66,6 +66,8 @@ def parser():
     commands = root.add_subparsers(dest="command", metavar="comando")
     agent = commands.add_parser("agent", help="Sesión JSONL experimental de claims.", allow_abbrev=False)
     agent.add_argument("--root", help="Directorio inicial del espacio registrado.")
+    from .backend_options import add_backend_option
+    add_backend_option(agent)
     init = commands.add_parser("init", help="Creá un espacio de trabajo local.", allow_abbrev=False)
     init.add_argument("root", nargs="?", default=".", metavar="RAÍZ",
                       help="Carpeta actual si se omite. También admite rutas relativas y absolutas NTFS.")
@@ -463,7 +465,7 @@ def main(argv=None):
         from .agent_session import AgentSession
         from .structural_index import serve
         args = root.parse_args(argv)
-        with AgentSession(args.root) as session:
+        with AgentSession(args.root, backend=args.backend) as session:
             serve(sys.stdin.buffer, sys.stdout.buffer, session)
         return 0
     as_json = argv[0] == "--json"

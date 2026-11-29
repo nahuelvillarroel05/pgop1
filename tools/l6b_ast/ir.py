@@ -4,8 +4,21 @@ import bisect
 import keyword
 
 EXTRACTOR="littrs-ruff-0.6.2/pgopcore-ir1"
+CHECKED_EXTRACTOR=EXTRACTOR+"+CPython.ast+compile"
 MAX_ROWS=8192
 def tree(raw, rows, budgets):
+    """Require exact CPython structure and locations before any native projection."""
+    if type(raw) is not bytes or len(raw)>min(32768,budgets["bytes"]):
+        raise ValueError("IR source size")
+    candidate = _structure(raw, rows, budgets)
+    reference = ast.parse(raw, filename="<registered-source>", mode="exec")
+    compile(reference, "<registered-source>", "exec", dont_inherit=True, optimize=0)
+    if not ast.compare(candidate, reference, compare_attributes=True):
+        raise ValueError("IR differs from compiled CPython source")
+    return candidate
+
+
+def _structure(raw, rows, budgets):
     if not isinstance(rows,list) or len(rows)>min(MAX_ROWS,budgets["nodes"]):
         raise ValueError("IR size")
     starts=[3 if raw.startswith(b"\xef\xbb\xbf") else 0]

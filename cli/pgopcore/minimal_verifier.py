@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 
 from pgopcore.agent_session import AgentSession, LIMITS
+from pgopcore.backend_options import add_backend_option
 from pgopcore.structural_index import unique_fields
 
 OPS = frozenset(("verify_claims", "get_evidence", "session_status", "close_session"))
@@ -19,8 +20,8 @@ def frame(value):
 
 
 class MinimalVerifier:
-    def __init__(self, root):
-        self.session = AgentSession(root)
+    def __init__(self, root, *, backend="one-shot"):
+        self.session = AgentSession(root, backend=backend)
         self.request_bytes = self.response_bytes = 0
 
     def __enter__(self):
@@ -54,8 +55,8 @@ class MinimalVerifier:
         return json.loads(self.dispatch(frame(request), cancelled=cancelled))
 
 
-def serve(root, source, sink):
-    with MinimalVerifier(root) as verifier:
+def serve(root, source, sink, *, backend="one-shot"):
+    with MinimalVerifier(root, backend=backend) as verifier:
         while line := source.readline(FRAME_LIMIT + 1):
             output = verifier.dispatch(line)
             try:
@@ -79,4 +80,6 @@ def serve(root, source, sink):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("registered_root", type=Path)
-    serve(parser.parse_args().registered_root.resolve(strict=True), sys.stdin.buffer, sys.stdout.buffer)
+    add_backend_option(parser)
+    args = parser.parse_args()
+    serve(args.registered_root.resolve(strict=True), sys.stdin.buffer, sys.stdout.buffer, backend=args.backend)

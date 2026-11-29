@@ -7,6 +7,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, TextContent, Tool
 
 from .agent_session import AgentSession, LIMITS
+from .backend_options import add_backend_option
 from .structural_index import v2
 
 
@@ -141,8 +142,9 @@ def make_server(session):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, help="Starting directory of the registered workspace.")
+    add_backend_option(parser)
     args = parser.parse_args()
-    with AgentSession(args.root) as session:
+    with AgentSession(args.root, backend=args.backend) as session:
         make_server(session).run("stdio")
 
 

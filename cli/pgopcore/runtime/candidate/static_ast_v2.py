@@ -458,7 +458,7 @@ def validate_report(report):
     return _validate_report(report, 'CPython.ast+compile-no-execution')
 
 
-def _validate_report(report, expected_parser):
+def _validate_report(report, expected_parser, *, check=lambda: None):
     required = {'schema', 'source', 'source_sha256', 'parser', 'python_version',
                 'budgets', 'status', 'PYTHON_SYNTAX', 'AST_COVERAGE', 'declarations',
                 'relations', 'units', 'total_detected', 'returned', 'remaining',
@@ -497,6 +497,7 @@ def _validate_report(report, expected_parser):
         raise ValueError('DUPLICATE_UNIT')
     units = {r['id']:r for r in report['units']}
     for row in units.values():
+        check()
         if row['id'] != node_identity(report['source_sha256'], source['path'], row['scope_chain'], row['line'], row['column'], row['node']):
             raise ValueError('INVALID_NODE_IDENTITY')
         if (type(row['owned_nodes']) is not int or row['owned_nodes'] < 0
@@ -505,6 +506,7 @@ def _validate_report(report, expected_parser):
                 or row['parent_id'] is not None and row['parent_id'] not in units):
             raise ValueError('INVALID_UNIT_COVERAGE')
     for row in report['declarations']:
+        check()
         if row['id'] != node_identity(report['source_sha256'], source['path'], row['scope_chain'], row['line'], row['column'], row['node']):
             raise ValueError('INVALID_DECLARATION_IDENTITY')
         if row['id'] in units and row != {k:v for k,v in units[row['id']].items() if k not in ('owned_nodes','own_status','status')}:
@@ -512,6 +514,7 @@ def _validate_report(report, expected_parser):
         if row['id'] not in units or units[row['id']]['own_status'] != 'COMPLETE':
             raise ValueError('UNCOVERED_DECLARATION')
     for row in report['relations']:
+        check()
         if (row.get('kind') not in {'defines','calls','inherits','imports'}
                 or row.get('resolution') not in {'RESOLVED_STATIC','AMBIGUOUS','UNRESOLVED','NOT_APPLICABLE'}
                 or row.get('scope_id') not in units
@@ -564,7 +567,7 @@ def page(report, kind='declarations', cursor=None, limit=100):
             'items': rows}
 
 
-def _write_transport(result, budgets, total_limit=None):
+def _write_transport(result, budgets, total_limit=None, *, stream=None):
     """Bound each source-ordered transport page before writing any of its bytes."""
     maximum = budgets['output_bytes']
     written = 0
@@ -576,7 +579,7 @@ def _write_transport(result, budgets, total_limit=None):
         written += len(body) + 1
         if total_limit is not None and written > total_limit:
             raise ValueError('TOTAL_TRANSPORT_LIMIT')
-        sys.stdout.buffer.write(body + b'\n')
+        (sys.stdout.buffer if stream is None else stream).write(body + b'\n')
     emit({'transport':SCHEMA, 'header':{k:v for k,v in result.items() if k not in ('units','declarations','relations')}})
     for kind in ('units','declarations','relations'):
         rows = result[kind]
@@ -596,13 +599,13 @@ def _write_transport(result, budgets, total_limit=None):
     emit({'transport':SCHEMA,'snapshot_id':result['snapshot_id'],'end':True})
 
 
-def _read_transport(handle, budgets):
+def _read_transport(handle, budgets, *, decode=json.loads):
     maximum = budgets['output_bytes']
     def receive():
         body = handle.readline(maximum + 1)
         if not body or len(body) > maximum or not body.endswith(b'\n'):
             raise ValueError('INVALID_OUTPUT_PAGE')
-        frame = json.loads(body)
+        frame = decode(body)
         if not isinstance(frame,dict) or frame.get('transport') != SCHEMA:
             raise ValueError('INVALID_OUTPUT_TRANSPORT')
         return frame

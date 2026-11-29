@@ -139,9 +139,9 @@ class Worker:
                 if set(reply)!={"version","id","sha","extractor","rows"} or reply["extractor"]!=ir.EXTRACTOR: raise ValueError("IR metadata")
                 tree=ir.tree(raw,reply["rows"],b)
                 base=v._base(path,sha,len(raw),b)
-                base.update(parser=ir.EXTRACTOR,python_version="3.14-target")
+                base.update(parser=ir.CHECKED_EXTRACTOR,python_version=sys.version.split()[0])
                 report=v._project_tree(raw,path,sha,b,True,tree,base)
-                v._validate_report(report,ir.EXTRACTOR)
+                v._validate_report(report,ir.CHECKED_EXTRACTOR)
                 if len(v.canonical(report))>min(LIMIT,b["output_bytes"]): raise Declined("OUTPUT_BUDGET")
             if report["source"]!=dict(path=path,sha256=sha,bytes=len(raw)) or report["budgets"]!=b:
                 raise ValueError("response binding")
