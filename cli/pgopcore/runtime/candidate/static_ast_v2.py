@@ -279,6 +279,10 @@ def _analyze(raw, path, sha, budgets, structural=False):
         result.update(status='RESOURCE_ERROR', reason='PARSER_RESOURCE_ERROR')
         result['AST_COVERAGE']['status'] = 'RESOURCE_ERROR'
         return _finish(result)
+    return _project_tree(raw, path, sha, budgets, structural, tree, result)
+
+
+def _project_tree(raw, path, sha, budgets, structural, tree, result):
     result['PYTHON_SYNTAX'] = 'PASS'
     # Enumerate globally before applying per-unit cuts. This walk is bounded too.
     module_id = node_identity(sha, path, [], 0, 0, 'Module')
@@ -451,6 +455,10 @@ def analyze_captured(raw, relative_path, expected_sha256, *, budgets=None, struc
 
 def validate_report(report):
     """Validate the versioned envelope, identities, types and coverage arithmetic."""
+    return _validate_report(report, 'CPython.ast+compile-no-execution')
+
+
+def _validate_report(report, expected_parser):
     required = {'schema', 'source', 'source_sha256', 'parser', 'python_version',
                 'budgets', 'status', 'PYTHON_SYNTAX', 'AST_COVERAGE', 'declarations',
                 'relations', 'units', 'total_detected', 'returned', 'remaining',
@@ -460,7 +468,7 @@ def validate_report(report):
             or set(report)-required-{'reason','execution_metrics'}
             or report.get('schema') != SCHEMA or report.get('status') not in STATES):
         raise ValueError('INVALID_REPORT_SCHEMA')
-    if report.get('execution') != 'NOT_PERFORMED' or report.get('behavior') != 'NOT_PROVEN' or report.get('parser') != 'CPython.ast+compile-no-execution':
+    if report.get('execution') != 'NOT_PERFORMED' or report.get('behavior') != 'NOT_PROVEN' or report.get('parser') != expected_parser:
         raise ValueError('INVALID_EXECUTION_SCOPE')
     semantic = {k: v for k, v in report.items() if k not in ('snapshot_id', 'execution_metrics')}
     if report['snapshot_id'] != digest(canonical(semantic)):
