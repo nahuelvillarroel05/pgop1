@@ -3,7 +3,7 @@ import re
 import time
 from collections import defaultdict, deque
 from .lexical import analyze
-from .evidence import canonical,hash_bytes,module
+from .evidence import source_lines, canonical,hash_bytes,module
 
 WORD=re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*",re.ASCII)
 STOP=set("a an and as at by class code condition declaration does exact file for from has if in into is it method module of on one or returns should snapshot source specified that the this to uses when with within".split())
@@ -21,7 +21,7 @@ def ranked_lines(task,path,raw,cache):
     if ident not in cache:
         cache[ident]=analyze(raw,module(path))
     index,_=cache[ident]
-    lines=raw.decode("utf-8").splitlines()
+    lines=source_lines(raw)
     names,words=terms(task)
     lowers={n.lower() for n in names}
     scores=defaultdict(int)
@@ -81,7 +81,7 @@ def retrieve(tasks,files,limits,cache):
         selected=names[:min(max_files,2)]
     queues={};initial={}; banks={};evicted=0
     for p in selected:
-        raw=files[p]; banks[p]=raw.decode("utf8").splitlines()
+        raw=files[p]; banks[p]=source_lines(raw)
         views=[ranked_lines(t,p,raw,cache) for t in by_path[p] or tasks]
         order=list(dict.fromkeys(i for k in range(max((len(v) for v,_ in views),default=0)) for v,_ in views for i in v[k:k+1]))
         queues[p]=deque(order);initial[p]=set(i for v,n in views for i in v[:n])

@@ -1,7 +1,7 @@
 """Opt-in source-only API for the experimental L8 resolver."""
 from collections.abc import Mapping
 from .composition import U, evaluate, key, normalize_probe, plan, requested_probes
-from .evidence import canonical, checked_result, hash_bytes, validate_current
+from .evidence import source_lines, canonical, checked_result, hash_bytes, validate_current
 from .recovery import retrieve
 from .. import workspace_search
 from ..source_guard import guard
@@ -44,6 +44,8 @@ class AutonomousResolver:
         elif isinstance(request,dict) and set(request)=={"path","claim"}:task={"predicate":request}
         else:task=request
         if not isinstance(task,dict):return {"verdict":U,"mode":"BLOCKED","reason":"INVALID_REQUEST"}
+        if "text" in task and any(k in task for k in ("predicate","predicates","expression")):
+            return {"verdict":U,"mode":"BLOCKED","reason":"CONFLICTING_TEXT_AND_STRUCTURE"}
         if set(task)-{"id","text","predicate","predicates","expression","paths","declared_subclaims"}:
             return {"verdict":U,"mode":"BLOCKED","reason":"INVALID_REQUEST_FIELDS"}
         try:
@@ -75,7 +77,7 @@ class AutonomousResolver:
             recovery=retrieve(pending,files,{"files":5,"bytes":3600,"lines":36},{}) if pending else {"sources":[],"line_count":0,"utf8_bytes":0}
             # Receipt and retrieval releases have distinct checks, including withdrawals after discovery.
             for fragment in recovery["sources"]:
-                raw=files[fragment["path"]];lines=raw.decode("utf8").splitlines()
+                raw=files[fragment["path"]];lines=source_lines(raw)
                 if not all(lines[n-1]==s for n,s in fragment["lines"]):raise ValueError("STALE_RETRIEVAL")
             hints=[]
             for p in pl["hints"]:

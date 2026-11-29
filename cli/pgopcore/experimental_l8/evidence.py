@@ -2,13 +2,22 @@
 import json
 import re
 from hashlib import sha256
+from bisect import bisect_right
+from ..search import line_breaks
+
+def source_lines(raw):
+    lines = [line.decode('utf8') for line in raw.splitlines()]
+    if lines:
+        lines[0] = lines[0].removeprefix('\ufeff')
+    return lines
+
 from ..structural_claims import UNKNOWN
 
 def declaration_context(data,line,qualified,path):
     """Add visible lexical headings for a positive declaration anchored by the receipt."""
-    module=path.removesuffix(".py").replace("/",".")
-    ancestors=qualified.removeprefix(module+".").split(".")[:-1]
-    lines=data.decode("utf8").splitlines()
+    module_name=module(path)
+    ancestors=qualified.removeprefix(module_name+".").split(".")[:-1]
+    lines=source_lines(data)
     selected=[line]
     current=lines[line-1]
     indent=len(current)-len(current.lstrip())
@@ -52,6 +61,7 @@ def checked_result(ident, probe, verification, frozen, live):
     compact=report.get("sources",{}).get(path,{})
     coverage=capture.get("coverage",{})
     raw=frozen[path]
+    breaks=line_breaks(raw)
     if raw!=live.get(path):
         return None,"STALE_WORKSPACE_BYTES"
     if (not report.get("receipt_id") or receipt.get("receipt_id")!=report["receipt_id"] or
@@ -99,14 +109,14 @@ def checked_result(ident, probe, verification, frozen, live):
         else:
             anchors=preferred
         for e,anchor in zip(preferred,anchors):
-            first=1+raw[:e["start"]].count(b"\n")
+            first=1+bisect_right(breaks,e["start"])
             if why=="SYNTACTIC_IMPORT":
-                last=1+raw[:e["end"]-1].count(b"\n")
+                last=1+bisect_right(breaks,e["end"]-1)
                 spans.append([path,first,last])
             else:
                 if not e["start"]<=anchor["start"]<anchor["end"]<=e["end"]:
                     return None,"IDENTIFIER_OUTSIDE_DECLARATION"
-                first=1+raw[:anchor["start"]].count(b"\n")
+                first=1+bisect_right(breaks,anchor["start"])
                 context=declaration_context(raw,first,claim["qualified"],path)
                 if not context:
                     return None,"LEXICAL_CONTEXT_UNAVAILABLE"
