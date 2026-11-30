@@ -19,8 +19,8 @@ class OpenHow(ctypes.Structure):
     ]
 
 
-def inspect_identity(root_fd, relative_name):
-    """Inspect one regular, single-link file. The caller retains its directory fd."""
+def open_identity(root_fd, relative_name):
+    """Return an O_PATH fd. The caller must close it."""
     if sys.platform != "linux" or platform.machine() != "x86_64" or ctypes.sizeof(ctypes.c_void_p) != 8:
         raise NotImplementedError("requires Linux x86-64")
     if not stat.S_ISDIR(os.fstat(root_fd).st_mode):
@@ -41,16 +41,30 @@ def inspect_identity(root_fd, relative_name):
         err = ctypes.get_errno()
         raise OSError(err, os.strerror(err))
     try:
-        metadata = os.fstat(fd)
-        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
-            raise ValueError("expected a regular file with a single link")
-        return {
-            "device": metadata.st_dev,
-            "inode": metadata.st_ino,
-            "size": metadata.st_size,
-            "mtime_ns": metadata.st_mtime_ns,
-            "ctime_ns": metadata.st_ctime_ns,
-        }
+        file_identity(fd)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def file_identity(fd):
+    metadata = os.fstat(fd)
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        raise ValueError("expected a regular file with a single link")
+    return {
+        "device": metadata.st_dev,
+        "inode": metadata.st_ino,
+        "size": metadata.st_size,
+        "mtime_ns": metadata.st_mtime_ns,
+        "ctime_ns": metadata.st_ctime_ns,
+    }
+
+
+def inspect_identity(root_fd, relative_name):
+    fd = open_identity(root_fd, relative_name)
+    try:
+        return file_identity(fd)
     finally:
         os.close(fd)
 
