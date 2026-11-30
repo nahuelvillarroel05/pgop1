@@ -62,7 +62,7 @@ class CaptureTests(unittest.TestCase):
         def revoke_at_hash(data):
             self.session.revoke(self.grant)
             return digest(data)
-        with mock.patch("linux_capture.hashlib.sha256", side_effect=revoke_at_hash):
+        with mock.patch("pgopcore.runtime.candidate.linux_capture.hashlib.sha256", side_effect=revoke_at_hash):
             with self.assertRaises(PermissionError):
                 self.session.capture(self.grant)
 
@@ -71,7 +71,7 @@ class CaptureTests(unittest.TestCase):
         def modify_at_hash(data):
             self.path.write_bytes(b'new')
             return digest(data)
-        with mock.patch("linux_capture.hashlib.sha256", side_effect=modify_at_hash):
+        with mock.patch("pgopcore.runtime.candidate.linux_capture.hashlib.sha256", side_effect=modify_at_hash):
             with self.assertRaises(ValueError):
                 self.session.capture(self.grant)
 
