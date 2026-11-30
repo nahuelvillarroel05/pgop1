@@ -73,6 +73,30 @@ class SourceControls(unittest.TestCase):
             result=self.session.preview_source("sample.py",cancelled=cancel)
         self.assertEqual(result,{"reasons":["DISCOVERY_CANCELED"],"captured_valid_bytes":0})
 
+    def test_preview_overlapping_owner_revocation(self):
+        from unittest.mock import patch
+        entered=threading.Event()
+        original=self.session.engine.read_source
+        results=[]
+        def hold(registry,row):
+            raw=original(registry,row)
+            entered.set()
+            if not self.session._revoking.wait(2):
+                raise RuntimeError("revocation did not start")
+            return raw
+        def preview():
+            results.append(self.session.preview_source("sample.py"))
+        with patch.object(self.session.engine,"read_source",side_effect=hold):
+            thread=threading.Thread(target=preview)
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                self.session.revoke_source("sample.py")
+            finally:
+                thread.join(3)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(results,[{"reasons":["DISCOVERY_CANCELED"],"captured_valid_bytes":0}])
+
     def test_local_withdrawal(self):
         a=self.query();self.session.revoke_source("sample.py")
         self.assertEqual(self.receipt(a)["error"],"RECEIPT_UNAVAILABLE")

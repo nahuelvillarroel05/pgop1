@@ -70,16 +70,19 @@ class AgentSession:
 
     def preview_source(self, path, *, cancelled=None):
         """Owner preview of a currently granted Linux source, without returning its bytes."""
+        def stopped():
+            return self._closing.is_set() or self._revoking.is_set() or cancelled is not None and cancelled.is_set()
+
         with self._lock:
             if self.closed or self.engine.linux is None:
                 raise ValueError("NO_LINUX_SOURCE_AUTHORITY")
-            if cancelled is not None and cancelled.is_set():
+            if stopped():
                 return {"reasons": ["DISCOVERY_CANCELED"], "captured_valid_bytes": 0}
             with self.engine.registry() as (registry, rows):
                 if path not in rows:
                     raise PermissionError("SOURCE_UNAVAILABLE")
                 raw = self.engine.read_source(registry, rows[path])
-                if cancelled is not None and cancelled.is_set():
+                if stopped():
                     return {"reasons": ["DISCOVERY_CANCELED"], "captured_valid_bytes": 0}
                 return {"reasons": [], "captured_valid_bytes": len(raw), "sha256": v2.digest(raw)}
 
