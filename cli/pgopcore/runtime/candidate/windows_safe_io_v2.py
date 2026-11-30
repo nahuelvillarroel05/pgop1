@@ -1,4 +1,4 @@
-"""Experimental Windows 10/local NTFS handle-relative I/O, version 2.
+"""Profile-qualified local NTFS handle-relative I/O, version 2.
 
 No path check authorizes a subsequent path-based data open. See
 docs/WINDOWS_SAFE_IO_V2.md for the exact scope and unqualified guarantees.
@@ -68,6 +68,12 @@ class IO_STATUS_BLOCK(C.Structure):
 
 
 _api = None
+_profile_name = None
+
+
+def profile_name():
+    api()
+    return _profile_name
 
 
 def api():
@@ -76,13 +82,19 @@ def api():
         return _api
     if os.name != 'nt' or C.sizeof(C.c_void_p) != 8:
         raise SafeIOError('UNSUPPORTED_SAFE_READ_PLATFORM')
-    version = sys.getwindowsversion()
-    if (version.major, version.minor, version.build, version.product_type) != (10, 0, 19045, 1):
-        raise SafeIOError('UNSUPPORTED_WINDOWS_BUILD')
     if (C.sizeof(UNICODE_STRING), C.sizeof(OBJECT_ATTRIBUTES), C.sizeof(IO_STATUS_BLOCK)) != (16, 48, 16):
         raise SafeIOError('UNSUPPORTED_WINDOWS_ABI')
     k = C.WinDLL('kernel32', use_last_error=True)
     n = C.WinDLL('ntdll', use_last_error=True)
+    if __package__:
+        from . import windows_profiles
+    else:
+        import windows_profiles
+    try:
+        profile = windows_profiles.identify(windows_profiles.native_version(n), k, n)
+        windows_profiles.require_qualified(profile)
+    except (ValueError, AttributeError) as exc:
+        raise SafeIOError(str(exc)) from exc
     signatures = {
         'CreateFileW': (W.HANDLE, [W.LPCWSTR, W.DWORD, W.DWORD, W.LPVOID, W.DWORD, W.DWORD, W.HANDLE]),
         'CloseHandle': (W.BOOL, [W.HANDLE]),
@@ -107,6 +119,8 @@ def api():
                              W.ULONG, W.ULONG, W.LPVOID, W.ULONG]
     n.RtlNtStatusToDosError.restype = W.ULONG
     n.RtlNtStatusToDosError.argtypes = [W.LONG]
+    global _profile_name
+    _profile_name = profile.name
     _api = k, n
     return _api
 
@@ -274,6 +288,7 @@ class ReadResult:
     raw: bytes
     sha256: str
     metadata: Metadata
+    profile: str
 
 
 def _descriptor(handle, flags):
@@ -318,7 +333,7 @@ def safe_read(root, name, expected, max_bytes):
                 sha = hashlib.sha256(raw).hexdigest()
                 if expected is not None and sha != expected:
                     raise SafeIOError('SOURCE_HASH_MISMATCH')
-                return ReadResult(bytes(raw), sha, after)
+                return ReadResult(bytes(raw), sha, after, profile_name())
             finally:
                 os.close(fd)
 

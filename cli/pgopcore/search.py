@@ -17,8 +17,8 @@ from .search_contract import (
 from .source_paths import canonical, excluded_name, path_parts, protected_name
 
 
-# The six shipped acquisition files, pinned from the reviewed source rather than the local installation.
-CODE_SHA256 = "4dce04a6deba66c1f137cc801315369a968d9ec27e88fa36e9e8ffbd9c788eca"
+# The shipped acquisition files, pinned from the reviewed source rather than the local installation.
+CODE_SHA256 = "f0bb7fe90d5064a108927a916c341af6fa5d359a2c07d4b118fa9f68d0d7400a"
 LINE_BREAK = re.compile(rb"\r\n|[\r\n]")
 NON_TEXT_BYTES = re.compile(rb"[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]")
 

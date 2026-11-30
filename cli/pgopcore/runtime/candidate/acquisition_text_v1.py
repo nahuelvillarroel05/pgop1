@@ -21,7 +21,7 @@ LEGACY_FORMATS=('.json','.md','.txt')
 FORMATS=('.csv','.json','.md','.py','.txt')
 PRODUCT=Path(__file__).absolute().parents[2]
 CODE_FILES=tuple('runtime/candidate/'+n+'.py' for n in (
-    'acquisition_text_v1','windows_safe_io_v2','windows_directory_enumeration_v1',
+    'acquisition_text_v1','windows_safe_io_v2','windows_profiles','windows_directory_enumeration_v1',
     'selection_contract_v1','discovery_contract_v1','admission_contract_v2'))
 
 @dataclass(frozen=True)
