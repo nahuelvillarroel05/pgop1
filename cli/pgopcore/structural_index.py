@@ -118,7 +118,7 @@ def resolve_imports(files, paths, *, partial_catalog=False):
 
 
 class Session:
-    def __init__(self, *, start=None, backend="one-shot"):
+    def __init__(self, *, start=None, backend="one-shot", sources=None):
         if backend not in BACKENDS:
             raise ValueError("UNKNOWN_BACKEND")
         self.backend = backend
@@ -126,6 +126,12 @@ class Session:
         if backend == "resident":
             from .resident import Resident
             self.worker = Resident()
+        self.linux = None
+        if sources is not None:
+            if sys.platform != "linux":
+                raise ValueError("SOURCE_GRANTS_REQUIRE_LINUX")
+            from .linux_sources import LinuxSources
+            self.linux = LinuxSources(start or ".", sources)
         self.losses = 0
         self.cache = {}
         self.authority = None
@@ -140,6 +146,8 @@ class Session:
         return self.losses
 
     def close(self):
+        if self.linux is not None:
+            self.linux.close()
         if self.worker is not None:
             self.worker.close()
         self.cache.clear()
@@ -152,8 +160,20 @@ class Session:
                 self.worker.invalid_report()
             raise
 
+    def read_source(self, registry, row):
+        if self.linux is not None:
+            return self.linux.read(row)
+        return workspace_search.capture_file(registry.root, row["path"], row=row)[1]
+
     @contextmanager
     def registry(self):
+        if self.linux is not None:
+            from .linux_sources import PROFILE
+            self.linux.code.verify()
+            self.linux.check_root()
+            self.authority = [PROFILE, self.linux.path, list(self.linux.identity)]
+            yield self.linux, self.linux.rows
+            return
         if not ws.search.code_matches():
             raise ValueError("CODE_CHANGED")
         with ws.discover(start=self.start or ".") as reg:
@@ -184,7 +204,12 @@ class Session:
                 raise ValueError("UNSUPPORTED_MODULE_PATH")
             if "acquisitions" in stats:
                 stats["acquisitions"] += 1
-            _, raw, _ = workspace_search.capture_file(registry.root,path,row=row)
+            raw = self.read_source(registry,row)
+            if self.linux is not None:
+                from .linux_sources import PROFILE
+                envelope["platform_profile"] = PROFILE
+            else:
+                envelope["platform_profile"] = ws.io.profile_name()
             guard(raw,path)
             # capture_file has just compared the digest of these bytes with the row.
             sha = row["sha256"]
@@ -342,7 +367,8 @@ def main():
     from .backend_options import add_backend_option
     parser = argparse.ArgumentParser()
     add_backend_option(parser)
-    with AgentSession(backend=parser.parse_args().backend) as session:
+    args = parser.parse_args()
+    with AgentSession(backend=args.backend, sources=args.allow_source) as session:
         serve(sys.stdin.buffer, sys.stdout.buffer, session)
 
 

@@ -465,7 +465,7 @@ def main(argv=None):
         from .agent_session import AgentSession
         from .structural_index import serve
         args = root.parse_args(argv)
-        with AgentSession(args.root, backend=args.backend) as session:
+        with AgentSession(args.root, backend=args.backend, sources=args.allow_source) as session:
             serve(sys.stdin.buffer, sys.stdout.buffer, session)
         return 0
     as_json = argv[0] == "--json"

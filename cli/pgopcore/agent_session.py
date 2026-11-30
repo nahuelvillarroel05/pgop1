@@ -56,15 +56,58 @@ def bounded_request_frame(request):
 class AgentSession:
     """Pin the starting directory and the first admitted root/journal identity."""
 
-    def __init__(self, root=None, *, backend="one-shot"):
-        self.engine = Session(start=str(Path.cwd() if root is None else Path(root).absolute()), backend=backend)
+    def __init__(self, root=None, *, backend="one-shot", sources=None):
+        self.engine = Session(start=str(Path.cwd() if root is None else Path(root).absolute()), backend=backend, sources=sources)
         self.session_id = uuid4().hex
         self.closed = False
         self._lock = Lock()
         self._closing = Event()
+        self._revoking = Event()
+        self._changes = Lock()
         self._receipts = OrderedDict()
         self._stats = Counter(acquisitions=0, source_bytes=0, parsed=0, reused=0, batches=0)
-        self._release = finalize(self, self.engine.close) if self.engine.worker is not None else None
+        self._release = finalize(self, self.engine.close) if self.engine.worker is not None or self.engine.linux is not None else None
+
+    def preview_source(self, path, *, cancelled=None):
+        """Owner preview of a currently granted Linux source, without returning its bytes."""
+        with self._lock:
+            if self.closed or self.engine.linux is None:
+                raise ValueError("NO_LINUX_SOURCE_AUTHORITY")
+            if cancelled is not None and cancelled.is_set():
+                return {"reasons": ["DISCOVERY_CANCELED"], "captured_valid_bytes": 0}
+            with self.engine.registry() as (registry, rows):
+                if path not in rows:
+                    raise PermissionError("SOURCE_UNAVAILABLE")
+                raw = self.engine.read_source(registry, rows[path])
+                if cancelled is not None and cancelled.is_set():
+                    return {"reasons": ["DISCOVERY_CANCELED"], "captured_valid_bytes": 0}
+                return {"reasons": [], "captured_valid_bytes": len(raw), "sha256": v2.digest(raw)}
+
+    def revoke_source(self, path):
+        with self._changes:
+            self._revoking.set()
+            try:
+                with self._lock:
+                    if self.closed or self.engine.linux is None:
+                        raise ValueError("NO_LINUX_SOURCE_AUTHORITY")
+                    self.engine.linux.revoke(path)
+                    self.engine.cache.pop(path, None)
+                    self._receipts.clear()
+            finally:
+                self._revoking.clear()
+
+    def refresh_source(self, path):
+        with self._lock:
+            if self.closed or self.engine.linux is None:
+                raise ValueError("NO_LINUX_SOURCE_AUTHORITY")
+            self.engine.linux.refresh(path)
+            self.engine.cache.pop(path, None)
+
+    def authorize_source(self, path):
+        with self._lock:
+            if self.closed or self.engine.linux is None:
+                raise ValueError("NO_LINUX_SOURCE_AUTHORITY")
+            self.engine.linux.grant(path)
 
     def __enter__(self):
         return self
@@ -113,7 +156,7 @@ class AgentSession:
             deadline = started + (UPDATE_SECONDS if op == "index" else LIMITS["seconds"])
 
             def stopped():
-                if self._closing.is_set() or cancelled is not None and cancelled.is_set():
+                if self._revoking.is_set() or self._closing.is_set() or cancelled is not None and cancelled.is_set():
                     return "CANCELLED"
                 if time.monotonic() >= deadline:
                     return "DEADLINE_EXCEEDED"
@@ -311,7 +354,7 @@ class AgentSession:
                     remaining -= row["bytes"]
                     self._stats["acquisitions"] += 1
                     self._stats["source_bytes"] += row["bytes"]
-                    _, raw, _ = workspace_search.capture_file(reg.root, path, row=row)
+                    raw = self.engine.read_source(reg,row)
                     guard(raw, path)
         except ERRORS:
             return {"error": "RECEIPT_UNAVAILABLE"}

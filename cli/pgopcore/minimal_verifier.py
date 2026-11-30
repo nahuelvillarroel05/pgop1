@@ -20,8 +20,8 @@ def frame(value):
 
 
 class MinimalVerifier:
-    def __init__(self, root, *, backend="one-shot"):
-        self.session = AgentSession(root, backend=backend)
+    def __init__(self, root, *, backend="one-shot", sources=None):
+        self.session = AgentSession(root, backend=backend, sources=sources)
         self.request_bytes = self.response_bytes = 0
 
     def __enter__(self):
@@ -59,8 +59,8 @@ class MinimalVerifier:
         return json.loads(self.dispatch(line, cancelled=cancelled))
 
 
-def serve(root, source, sink, *, backend="one-shot"):
-    with MinimalVerifier(root, backend=backend) as verifier:
+def serve(root, source, sink, *, backend="one-shot", sources=None):
+    with MinimalVerifier(root, backend=backend, sources=sources) as verifier:
         while line := source.readline(FRAME_LIMIT + 1):
             output = verifier.dispatch(line)
             try:
@@ -86,4 +86,4 @@ if __name__ == "__main__":
     parser.add_argument("registered_root", type=Path)
     add_backend_option(parser)
     args = parser.parse_args()
-    serve(args.registered_root.resolve(strict=True), sys.stdin.buffer, sys.stdout.buffer, backend=args.backend)
+    serve(args.registered_root.absolute(), sys.stdin.buffer, sys.stdout.buffer, backend=args.backend, sources=args.allow_source)

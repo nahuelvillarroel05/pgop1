@@ -4,7 +4,6 @@ from .composition import U, evaluate, key, normalize_probe, plan, requested_prob
 from .evidence import source_lines, canonical, checked_result, hash_bytes, validate_current
 from .recovery import retrieve
 from .implementation import anchor, derive
-from .. import workspace_search
 from ..source_guard import guard
 from ..structural_index import ERRORS
 
@@ -24,7 +23,7 @@ class Catalogue(Mapping):
             row=rows.get(path)
             if row is None or key([self.session.engine.authority,row["identity"],row["times"],row["sha256"]])!=expected:
                 raise PermissionError("SOURCE_NO_LONGER_CURRENT")
-            _,raw,_=workspace_search.capture_file(registry.root,path,row=row)
+            raw=self.session.engine.read_source(registry,row)
             guard(raw,path)
             self.pins[path]=expected
             return raw

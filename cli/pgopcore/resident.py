@@ -18,7 +18,7 @@ class WorkerFailure(RuntimeError):
 
 class Resident:
     def __init__(self):
-        if os.name != "nt":
+        if os.name != "nt" and sys.platform != "linux":
             raise ValueError("RESIDENT_REQUIRES_WINDOWS_JOB")
         self._lock = threading.RLock()
         self._proc = self._job = self._exited = None
@@ -26,7 +26,10 @@ class Resident:
         self.events = deque(maxlen=16)
 
     def _start(self):
-        from ._worker_job import WorkerJob, assign, require
+        if sys.platform == "linux":
+            from ._linux_worker_job import WorkerJob
+        else:
+            from ._worker_job import WorkerJob
 
         started = time.monotonic()
         job = WorkerJob()
@@ -37,8 +40,7 @@ class Resident:
             # Run the base interpreter itself so the checked handle owns the parser.
             process = subprocess.Popen([sys._base_executable, "-I", "-S", "-B", str(script)],
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            require(assign(job.handle, int(process._handle)))
-            job.verify(int(process._handle))
+            job.attach(process)
             exited = threading.Event()
             # Keep a real process handle until the waiter has observed termination.
             monitor = threading.Thread(target=self._observe, args=(process, exited), daemon=True)
@@ -49,13 +51,14 @@ class Resident:
                 process.wait()
                 process.stdin.close()
                 process.stdout.close()
-                process._handle.Close()
+                if os.name == "nt":
+                    process._handle.Close()
             job.close()
             raise
         self._proc, self._job, self._exited = process, job, exited
         self.starts += 1
-        self.events.append({"event": "START", "pid": process.pid, "commit_limit": job.memory_bytes,
-                            "cpu_rate": 1500, "active_limit": 1, "seconds": time.monotonic()-started})
+        self.events.append({"event": "START", **({"cgroup": str(job.group), "cpu_max": [job.cpu,100000]} if sys.platform == "linux" else {"cpu_rate": 1500}), "pid": process.pid, "commit_limit": job.memory_bytes,
+                            "active_limit": 1, "seconds": time.monotonic()-started})
 
     def _observe(self, process, exited):
         process.wait()
@@ -81,10 +84,13 @@ class Resident:
             except subprocess.TimeoutExpired:
                 process.kill()
         finally:
+            if sys.platform == "linux":
+                process.wait()
             self._job.close()
             self._exited.wait()
             process.stdout.close()
-            process._handle.Close()
+            if os.name == "nt":
+                process._handle.Close()
             self._job = self._exited = None
             self.exits += 1
             self.failures += int(reason != "CLOSE")
@@ -132,7 +138,7 @@ class Resident:
                 if self._proc is None:
                     self._start()
                 process = self._proc
-                self._job.verify(int(process._handle))  # Before each disclosure.
+                self._job.verify_process(process)  # Before each disclosure.
                 check_time()
                 done = threading.Event()
                 def interrupt_pipe():

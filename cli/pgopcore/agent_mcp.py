@@ -144,7 +144,7 @@ def main():
     parser.add_argument("--root", required=True, help="Starting directory of the registered workspace.")
     add_backend_option(parser)
     args = parser.parse_args()
-    with AgentSession(args.root, backend=args.backend) as session:
+    with AgentSession(args.root, backend=args.backend, sources=args.allow_source) as session:
         make_server(session).run("stdio")
 
 

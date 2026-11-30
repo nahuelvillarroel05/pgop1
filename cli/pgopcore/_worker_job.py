@@ -87,6 +87,13 @@ class WorkerJob:
             self.close()
             raise
 
+    def attach(self, process):
+        require(assign(self.handle, int(process._handle)))
+        self.verify_process(process)
+
+    def verify_process(self, process):
+        self.verify(int(process._handle))
+
     def verify(self, process):
         limits = Limits()
         member = wt.BOOL()
