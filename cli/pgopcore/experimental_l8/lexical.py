@@ -28,10 +28,11 @@ class StaticIndex(ast.NodeVisitor):
 
 def analyze(raw, module, unit_nodes=None):
     try:
-        tree=ast.parse(raw.decode("utf8"))
+        tree=ast.parse(raw.decode("utf-8-sig"))
         if unit_nodes is not None and any(sum(1 for _ in ast.walk(n))>unit_nodes for n in tree.body):
             return None, "UNIT_NODE_LIMIT"
         index=StaticIndex(module)
+        index.tree=tree
         index.visit(tree)
     except (SyntaxError,UnicodeError,ValueError,RecursionError):
         return None, "UNPARSEABLE"

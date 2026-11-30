@@ -1,6 +1,6 @@
 """Receipt and freshness checks retained from the L7 participant."""
 import json
-import re
+import unicodedata
 from hashlib import sha256
 from bisect import bisect_right
 from ..search import line_breaks
@@ -13,23 +13,29 @@ def source_lines(raw):
 
 from ..structural_claims import UNKNOWN
 
-def declaration_context(data,line,qualified,path):
-    """Add visible lexical headings for a positive declaration anchored by the receipt."""
-    module_name=module(path)
-    ancestors=qualified.removeprefix(module_name+".").split(".")[:-1]
-    lines=source_lines(data)
-    selected=[line]
-    current=lines[line-1]
-    indent=len(current)-len(current.lstrip())
-    for name in reversed(ancestors):
-        heading=re.compile(r"^\s*(?:class|(?:async\s+)?def)\s+"+re.escape(name)+r"\b")
-        found=next((i for i in range(selected[-1]-2,-1,-1)
-                    if heading.match(lines[i]) and len(lines[i])-len(lines[i].lstrip())<indent),None)
-        if found is None:
-            return None
-        selected.append(found+1)
-        indent=len(lines[found])-len(lines[found].lstrip())
-    return sorted(selected)
+def declaration_context(raw, identifier, declaration, qualified, path, cache):
+    """Join the receipt's exact byte anchors to a declaration and its actual AST parents."""
+    from .lexical import analyze
+    from ..runtime.candidate.static_ast_v2 import _source_coordinates
+    name = module(path)
+    suffix = unicodedata.normalize("NFKC", qualified.removeprefix(name+"."))
+    if "." not in suffix:
+        # The accredited V2 symbol already establishes a module-level parent.
+        return [1+bisect_right(line_breaks(raw), identifier["start"])]
+    token = (path, hash_bytes(raw))
+    if token not in cache:
+        cache[token] = analyze(raw,name)
+    index, _ = cache[token]
+    if index is None:
+        return None
+    _, coordinates = _source_coordinates(raw)
+    bounds = lambda e: [e["start"], e["end"]]
+    for q, _, node, parents in index.names:
+        if q == name+"."+suffix and coordinates(node) == {
+                "identifier_span": bounds(identifier), "declaration_span": bounds(declaration)}:
+            return [*parents, node.lineno]
+    return None
+
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",",":"),ensure_ascii=False).encode("utf8")
 
@@ -45,7 +51,8 @@ def intact(evidence, raw):
         0<=e["start"]<e["end"]<=len(raw) and hash_bytes(raw[e["start"]:e["end"]])==e["sha256"]
         for e in evidence)
 
-def checked_result(ident, probe, verification, frozen, live):
+def checked_result(ident, probe, verification, frozen, live, cache=None):
+    cache = {} if cache is None else cache
     report=verification["report"]
     receipt=verification["receipt"] or {}
     path,claim=probe["path"],probe["claim"]
@@ -116,8 +123,7 @@ def checked_result(ident, probe, verification, frozen, live):
             else:
                 if not e["start"]<=anchor["start"]<anchor["end"]<=e["end"]:
                     return None,"IDENTIFIER_OUTSIDE_DECLARATION"
-                first=1+bisect_right(breaks,anchor["start"])
-                context=declaration_context(raw,first,claim["qualified"],path)
+                context=declaration_context(raw,anchor,e,claim["qualified"],path,cache)
                 if not context:
                     return None,"LEXICAL_CONTEXT_UNAVAILABLE"
                 spans.extend([path,line,line] for line in context if [path,line,line] not in spans)

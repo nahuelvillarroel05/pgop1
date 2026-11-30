@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from .composition import U, evaluate, key, normalize_probe, plan, requested_probes
 from .evidence import source_lines, canonical, checked_result, hash_bytes, validate_current
 from .recovery import retrieve
+from .implementation import anchor, derive
 from .. import workspace_search
 from ..source_guard import guard
 from ..structural_index import ERRORS
@@ -59,7 +60,15 @@ class AutonomousResolver:
                 files=Catalogue(self.session)
             if any(p not in files for p in paths):raise ValueError("INELIGIBLE_PATH")
             pl=plan(task,files)
-            probes=list(requested_probes([pl]).items())
+            requested=requested_probes([pl])
+            semantics={k:p for k,p in requested.items() if p["claim"].get("kind")=="implementation"}
+            base={k:p for k,p in requested.items() if k not in semantics}
+            for p in semantics.values():
+                a=anchor(p)
+                base[key(a)]=a
+            probes=list(base.items())
+            analyses={}
+            failures={}
             wire=_Wire(self.session); admitted={}
             for start in range(0,len(probes),6):
                 batch=probes[start:start+6]
@@ -69,12 +78,24 @@ class AutonomousResolver:
                 receipt=wire.tool("get_evidence",{"receipt_id":rid}) if rid else {}
                 for i,(token,probe) in enumerate(batch):
                     p=probe["path"];raw=files[p]
-                    row,_=checked_result(f"p{i}",probe,{"report":compact,"receipt":receipt},{p:raw},{p:raw})
+                    row,_=checked_result(f"p{i}",probe,{"report":compact,"receipt":receipt},{p:raw},{p:raw},analyses)
                     if row:admitted[token]=row
-            pin=lambda row:validate_current(wire,row)
+            for token,probe in semantics.items():
+                parent=admitted.get(key(anchor(probe)))
+                if parent is not None and not validate_current(wire,parent)["current"]:
+                    raise ValueError("STALE_IMPLEMENTATION_ANCHOR")
+                if parent is None:
+                    failures[token]="CURRENT_DECLARATION_UNAVAILABLE"
+                    continue
+                row,why=derive(probe,parent,files[probe["path"]],analyses)
+                if row:
+                    admitted[token]=row
+                else:
+                    failures[token]=why
+            pin=lambda row:validate_current(wire,row.get("anchor_row",row))
             initial=evaluate(pl,admitted,pin)
             pending=[{"id":str(i),"text":pl["leaves"][i]["open"],"paths":paths} for i in initial["pending"]]
-            recovery=retrieve(pending,files,{"files":5,"bytes":3600,"lines":36},{}) if pending else {"sources":[],"line_count":0,"utf8_bytes":0}
+            recovery=retrieve(pending,files,{"files":5,"bytes":3600,"lines":36},analyses) if pending else {"sources":[],"line_count":0,"utf8_bytes":0}
             # Receipt and retrieval releases have distinct checks, including withdrawals after discovery.
             for fragment in recovery["sources"]:
                 raw=files[fragment["path"]];lines=source_lines(raw)
@@ -84,9 +105,12 @@ class AutonomousResolver:
                 row=admitted.get(key(p))
                 if row:
                     if not pin(row)["current"]:raise ValueError("STALE_SUBCLAIM")
-                    hints.append(row)
+                    hints.append({k:v for k,v in row.items() if k!="anchor_row"})
             final=evaluate(pl,admitted,pin)
-            if final["mode"]=="BLOCKED" or final["pending"]!=initial["pending"]:
+            if failures and not any(leaf["source"]=="STALE" for leaf in final["leaves"]):
+                final["unresolved_predicates"]=[{"predicate":semantics[k],"reason":v} for k,v in failures.items()]
+            if ((final["mode"]=="BLOCKED" and not final.get("unresolved_predicates"))
+                    or final["pending"]!=initial["pending"]):
                 return {"verdict":U,"mode":"BLOCKED","reason":"CURRENT_EVIDENCE_UNAVAILABLE"}
             return {**final,"verified_hints":hints,"recovery":recovery}
         except (*ERRORS,TypeError,KeyError,RecursionError,IndexError) as exc:

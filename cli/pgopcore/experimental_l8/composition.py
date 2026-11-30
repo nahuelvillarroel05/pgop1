@@ -20,7 +20,10 @@ def normalize_probe(probe, paths):
     if (claim.get("kind")=="import" and "module" in claim and claim["module"] is None
             and type(claim.get("level")) is int and claim["level"]>0):
         claim["module"]=""
-    if predicate_error(claim):
+    if claim.get("kind")=="implementation":
+        from .implementation import validate
+        validate(claim)
+    elif predicate_error(claim):
         raise ValueError("INVALID_PREDICATE")
     name=module_name(path)
     subject=claim.get("qualified",claim.get("scope"))
@@ -28,19 +31,20 @@ def normalize_probe(probe, paths):
         raise ValueError("WRONG_FILE_MODULE")
     return {"path":path,"claim":claim}
 
-def translate(text):
+def translate(text, paths=()):
     match=TEXT.fullmatch(text) if isinstance(text,str) else None
     if match:
         node,name,path=match.groups()
         return {"path":path,"claim":{"kind":"symbol","node":node,"qualified":name}}
-    return {"open":text}
+    from .implementation import translate_zero
+    return translate_zero(text,paths) or {"open":text}
 
 def plan(task,paths):
     # The public task envelope is separate from the bounded expression grammar.
     declared=[n for n in ("expression","predicates","predicate") if n in task]
     if len(declared)>1 or (declared and "declared_subclaims" in task):
         raise ValueError("CONFLICTING_INPUTS")
-    tree=(task[declared[0]] if declared else translate(task.get("text")))
+    tree=(task[declared[0]] if declared else translate(task.get("text"),task.get("paths") or paths))
     if declared==["predicates"]:
         tree={"operator":"AND","claims":tree}
     hints=task.get("declared_subclaims",[])
@@ -67,7 +71,8 @@ def plan(task,paths):
         if set(node)=={"open"}:
             if not isinstance(node["open"],str) or not node["open"].strip() or len(node["open"])>1200:
                 raise ValueError("INVALID_OPEN_LEAF")
-            leaf=node.copy()
+            translated=translate(node["open"],task.get("paths") or paths)
+            leaf=({"probe":normalize_probe(translated,paths)} if "claim" in translated else node.copy())
         else:
             leaf={"probe":normalize_probe(node,paths)}
         leaves.append(leaf)
@@ -108,6 +113,8 @@ def evaluate(plan, admitted, current, model=None):
             leaves.append({"verdict":row["verdict"],"source":"ENGINE","receipt_id":row["receipt_id"],
                "probe":spec["probe"],"capture":row["capture"],"reason":row["reason"],"evidence":row["evidence"],
                "absence":row["absence"],"freshness":pin,"line_hashes":row["evidence_lines_sha256"]})
+            if "derivation" in row:
+                leaves[-1]["derivation"]=row["derivation"]
         else:
             answer=model.get(i)
             if answer is None:
