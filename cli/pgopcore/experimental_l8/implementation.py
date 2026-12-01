@@ -3,8 +3,8 @@ import ast
 import re
 from hashlib import sha256
 
-from ..runtime.candidate.static_ast_v2 import DECLARATIONS, _source_coordinates
-from .evidence import canonical, hash_bytes, module
+from ..runtime.candidate.static_ast_v2 import DECLARATIONS
+from .evidence import canonical, hash_bytes, module, witness_coordinates
 from .lexical import analyze
 
 VERSION = "pgop.implementation.v1"
@@ -30,6 +30,14 @@ def validate(claim):
     if not isinstance(scope, str) or not all(p.isidentifier() for p in scope.split(".")):
         raise ValueError("INVALID_IMPLEMENTATION_SCOPE")
     form = claim.get("form")
+    if form == "return_dict_entry":
+        if set(claim) != {"kind", "scope", "form", "field", "expr"}:
+            raise ValueError("INVALID_IMPLEMENTATION_FIELDS")
+        field = claim["field"]
+        if not isinstance(field, str) or not 0 < len(field.encode("utf-8")) <= 128:
+            raise ValueError("INVALID_RETURN_MAPPING_FIELD")
+        expression(claim["expr"])
+        return
     if form == "always_zero":
         if set(claim) != {"kind", "scope", "form"}:
             raise ValueError("INVALID_IMPLEMENTATION_FIELDS")
@@ -149,6 +157,28 @@ def syntactic_match(fn, claim):
             return hit
     return []
 
+def returned_mapping(fn, claim):
+    """Compare one literal key and its own value in the sole returned dict."""
+    body = fn.body[1:] if docstring(fn.body[0]) else fn.body
+    if fn.decorator_list or len(body) != 1 or not isinstance(body[0], ast.Return):
+        return None
+    mapping = body[0].value
+    if not isinstance(mapping, ast.Dict):
+        return None
+    entries = {}
+    for key, value in zip(mapping.keys, mapping.values, strict=True):
+        if not isinstance(key, ast.Constant) or not isinstance(key.value, str) or key.value in entries:
+            return None
+        entries[key.value] = key, value
+    if claim["field"] not in entries:
+        return C, "FIELD_ABSENT", [("returned_mapping", mapping)]
+    key, value = entries[claim["field"]]
+    roles = [("field_key", key), ("field_value", value)]
+    if shape(value) == shape(expression(claim["expr"])):
+        return S, "FIELD_VALUE_MATCH", roles
+    return C, "FIELD_VALUE_DIFFERS", roles
+
+
 def derive(probe, anchor_row, raw, cache):
     """A derived witness has its own digest and retains the native declaration receipt."""
     c = probe["claim"]
@@ -169,12 +199,19 @@ def derive(probe, anchor_row, raw, cache):
     fn,=hits
     if sum(1 for _ in ast.walk(fn))>2048:
         return None, "IMPLEMENTATION_BUDGET"
-    span, declaration = _source_coordinates(raw)
+    span, declaration = witness_coordinates(raw, anchor_row["capture"], cache)
     coordinates=declaration(fn)
     expected={e["role"]:[e["start"],e["end"]] for e in anchor_row["engine_evidence"]}
     if any(coordinates[k+"_span"]!=expected.get(k) for k in ("declaration","identifier")):
         return None, "DECLARATION_ANCHOR_MISMATCH"
-    if c["form"]=="always_zero":
+    rule = VERSION
+    if c["form"] == "return_dict_entry":
+        match = returned_mapping(fn, c)
+        if match is None:
+            return None, "UNSUPPORTED_RETURN_MAPPING"
+        verdict, reason, roles = match
+        rule = "pgop.return-dict-entry.v1"
+    elif c["form"]=="always_zero":
         roles=zero_counterexample(index.tree,fn)
         if not roles:
             return None, "COUNTEREXAMPLE_UNPROVEN"
@@ -201,7 +238,7 @@ def derive(probe, anchor_row, raw, cache):
     if any(b-a>=4 for _,a,b in intervals) or sum(b-a+1 for _,a,b in intervals)>10:
         return None, "IMPLEMENTATION_WITNESS_BUDGET"
     hashes=[dict(path=p,first=a,last=b,sha256=hash_bytes(b"".join(breaks[a-1:b]))) for p,a,b in intervals]
-    proof=dict(rule=VERSION, predicate=probe, receipt_id=anchor_row["receipt_id"],
+    proof=dict(rule=rule, predicate=probe, receipt_id=anchor_row["receipt_id"],
                capture_id=anchor_row["capture"]["capture_id"], source_sha256=ident[1], verdict=verdict,
                reason=reason, intervals=witnesses)
     if c["form"]=="always_zero":

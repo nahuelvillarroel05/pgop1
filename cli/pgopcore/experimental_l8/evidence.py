@@ -13,10 +13,20 @@ def source_lines(raw):
 
 from ..structural_claims import UNKNOWN
 
-def declaration_context(raw, identifier, declaration, qualified, path, cache):
+def witness_coordinates(raw, capture, cache):
+    """Reuse token positions only inside this request, after the source digest check."""
+    from ..runtime.candidate.static_ast_v2 import _source_coordinates
+    if len(raw) > 65536:
+        return _source_coordinates(raw)
+    token = ("coordinates", capture["path"], capture["capture_id"], capture["sha256"])
+    if token not in cache:
+        cache[token] = _source_coordinates(raw)
+    return cache[token]
+
+
+def declaration_context(raw, identifier, declaration, qualified, path, cache, capture):
     """Join the receipt's exact byte anchors to a declaration and its actual AST parents."""
     from .lexical import analyze
-    from ..runtime.candidate.static_ast_v2 import _source_coordinates
     name = module(path)
     suffix = unicodedata.normalize("NFKC", qualified.removeprefix(name+"."))
     if "." not in suffix:
@@ -28,7 +38,7 @@ def declaration_context(raw, identifier, declaration, qualified, path, cache):
     index, _ = cache[token]
     if index is None:
         return None
-    _, coordinates = _source_coordinates(raw)
+    _, coordinates = witness_coordinates(raw, capture, cache)
     bounds = lambda e: [e["start"], e["end"]]
     for q, _, node, parents in index.names:
         if q == name+"."+suffix and coordinates(node) == {
@@ -123,7 +133,7 @@ def checked_result(ident, probe, verification, frozen, live, cache=None):
             else:
                 if not e["start"]<=anchor["start"]<anchor["end"]<=e["end"]:
                     return None,"IDENTIFIER_OUTSIDE_DECLARATION"
-                context=declaration_context(raw,anchor,e,claim["qualified"],path,cache)
+                context=declaration_context(raw,anchor,e,claim["qualified"],path,cache,capture)
                 if not context:
                     return None,"LEXICAL_CONTEXT_UNAVAILABLE"
                 spans.extend([path,line,line] for line in context if [path,line,line] not in spans)
