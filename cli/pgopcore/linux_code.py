@@ -14,7 +14,7 @@ FILES = ("linux_sources.py", "source_guard.py", "source_paths.py", "workspace.py
          "structural_claims.py", "text_bytes.py", "experimental_l8/api.py",
          "experimental_l8/composition.py", "experimental_l8/evidence.py", "experimental_l8/implementation.py",
          "experimental_l8/lexical.py", "experimental_l8/recovery.py")
-EXPECTED = "5ad001e65906d9c62febd9c339f5f248cfc88f831dce7a0c4cbdcd7d8981a4f7"
+EXPECTED = "1e07479f24a71ca5e292f2a00fb6993e0655c43f60e43db39af2d7f7732a9d51"
 
 
 class CodeBinding:

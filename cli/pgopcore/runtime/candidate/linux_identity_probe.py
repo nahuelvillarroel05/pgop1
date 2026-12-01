@@ -4,6 +4,7 @@ Engineering probe for PGOPCore 014 on Linux x86-64. It never opens file data.
 """
 import argparse
 import ctypes
+from functools import cache
 import json
 import os
 import platform
@@ -19,6 +20,15 @@ class OpenHow(ctypes.Structure):
     ]
 
 
+@cache
+def _openat2_syscall():
+    """Configure the process ABI lazily. ctypes keeps errno thread-local."""
+    syscall = ctypes.CDLL(None, use_errno=True).syscall
+    syscall.restype = ctypes.c_long
+    syscall.argtypes = [ctypes.c_long, ctypes.c_int, ctypes.c_char_p, ctypes.POINTER(OpenHow), ctypes.c_size_t]
+    return syscall
+
+
 def open_identity(root_fd, relative_name):
     """Return an O_PATH fd. The caller must close it."""
     if sys.platform != "linux" or platform.machine() != "x86_64" or ctypes.sizeof(ctypes.c_void_p) != 8:
@@ -32,9 +42,7 @@ def open_identity(root_fd, relative_name):
     # Linux UAPI openat2.h. NO_XDEV also rejects bind mounts on the same device.
     no_xdev, no_magiclinks, no_symlinks, beneath = 0x01, 0x02, 0x04, 0x08
     how = OpenHow(os.O_PATH | os.O_CLOEXEC, 0, no_xdev | no_magiclinks | no_symlinks | beneath)
-    syscall = ctypes.CDLL(None, use_errno=True).syscall
-    syscall.restype = ctypes.c_long
-    syscall.argtypes = [ctypes.c_long, ctypes.c_int, ctypes.c_char_p, ctypes.POINTER(OpenHow), ctypes.c_size_t]
+    syscall = _openat2_syscall()
     # __NR_openat2 in asm/unistd_64.h for the single ABI admitted above.
     fd = syscall(437, root_fd, os.fsencode(relative_name), ctypes.byref(how), ctypes.sizeof(how))
     if fd < 0:

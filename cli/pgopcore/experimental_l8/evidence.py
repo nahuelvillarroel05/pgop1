@@ -150,24 +150,49 @@ def validate_current(wire, row):
     capture = row["capture"]
     claim = {"id":"freshness", **row["predicate"], "capture_id":capture["capture_id"]}
     report = wire.tool("verify_claims", {"claims":[claim], "profile":"full"})
-    source = report.get("captures", {}).get(capture["path"], {})
     results = report.get("results", [])
     result = results[0] if len(results)==1 else {}
+    return _pin_result(wire, row, claim, report, result, {})
+
+
+def _pin_result(wire, row, claim, report, result, receipts):
+    capture = row["capture"]
+    source = report.get("captures", {}).get(capture["path"], {})
     session = report.get("session_id")
     pinned = (bool(session) and report.get("profile")=="full" and
               report.get("scope")=="INDIVIDUAL_REGISTERED_CAPTURES" and
               source.get("capture_id")==capture["capture_id"] and
               source.get("sha256")==capture["sha256"] and
               source.get("coverage")==row["coverage"] and
-              result.get("mode")=="PINNED_CAPTURE" and result.get("id")=="freshness" and
+              result.get("mode")=="PINNED_CAPTURE" and result.get("id")==claim["id"] and
               result.get("path")==capture["path"] and result.get("claim")==claim["claim"] and
               result.get("verdict")==row["verdict"] and result.get("reason")==row["reason"] and
               result.get("evidence")==row["engine_evidence"])
     # The original receipt also checks the registered policy that applied at admission.
-    receipt = wire.tool("get_evidence", {"receipt_id":row["receipt_id"]}) if pinned else {}
+    rid = row["receipt_id"]
+    if pinned and rid not in receipts:
+        receipts[rid] = wire.tool("get_evidence", {"receipt_id":rid})
+    receipt = receipts.get(rid, {}) if pinned else {}
     current = (pinned and receipt.get("receipt_id")==row["receipt_id"] and
                receipt.get("session_id")==session and receipt.get("retrieval")=="HISTORICAL_EVIDENCE" and
                receipt.get("captures", {}).get(capture["path"])==capture)
     return {"current":current, "capture_id":capture["capture_id"], "receipt_id":row["receipt_id"],
             "native_capture_id":source.get("capture_id"),"native_reason":result.get("reason", report.get("error")),
             "native_receipt_error":receipt.get("error")}
+
+
+def validate_group(wire, rows):
+    """One shared original receipt and source per group. Rows are native anchors."""
+    if len(rows) == 1:
+        return [validate_current(wire, rows[0])]
+    claims = [{"id":f"fresh{i}", **row["predicate"], "capture_id":row["capture"]["capture_id"]}
+              for i, row in enumerate(rows)]
+    report = wire.tool("verify_claims", {"claims":claims, "profile":"full"})
+    if report.get("error") in ("RESPONSE_BYTE_LIMIT", "REQUEST_BYTE_LIMIT"):
+        return [validate_current(wire, row) for row in rows]
+    results = report.get("results", [])
+    if len(results) != len(rows):
+        results = [{} for _ in rows]
+    receipts = {}
+    return [_pin_result(wire, row, claim, report, result, receipts)
+            for row, claim, result in zip(rows, claims, results, strict=True)]
