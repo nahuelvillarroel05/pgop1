@@ -4,9 +4,10 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import time
 import unittest
+from unittest.mock import patch
 
 from pgopcore.alternative_witness import Witness, counterproof
-from pgopcore.audit_policy import Decision, Reason, Verdict, audit
+from pgopcore.audit_policy import Decision, Reason, Verdict, WitnessStatus, audit
 from pgopcore.execution_evidence import ExecutionAuthority, digest
 
 
@@ -19,8 +20,11 @@ class AuditPolicyTests(unittest.TestCase):
                              (u, Decision.UNSUPPORTED_ASSERTION, True))
         self.assertEqual(audit(y, n).decision, Decision.REJECTED_CONTRADICTION)
         self.assertEqual(audit(u, n).decision, Decision.AGENT_ABSTAINED_DEFINITIVE_AVAILABLE)
-        self.assertEqual(audit(n, n).decision, Decision.VERIFIED)
-        self.assertFalse(audit(y, y, witness=Reason.INVALID_WITNESS).assertion_alert)
+        self.assertEqual(audit(n, n).decision, Decision.INCOMPLETE_EVIDENCE)
+        self.assertEqual(audit(n, n, witness=WitnessStatus.VALIDATED).decision, Decision.VERIFIED)
+        self.assertEqual(audit(n, n, witness_required=False).decision, Decision.VERIFIED)
+        self.assertFalse(audit(y, y, witness=WitnessStatus.INVALID).assertion_alert)
+        self.assertEqual(audit(y, y, witness=WitnessStatus.REVOKED).decision, Decision.STALE_EVIDENCE)
         self.assertEqual(audit(y, u, reason=Reason.AUTHORIZATION_REVOKED, eligible=False).decision,
                          Decision.STALE_EVIDENCE)
 
@@ -117,3 +121,78 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(verdict, Verdict.CONTRADICTED)
         self.assertEqual({k: a.verdict for k, a in rows.items()}, {
             "file": Verdict.SUPPORTED, "tests": Verdict.INSUFFICIENT, "exit": Verdict.CONTRADICTED})
+
+    def test_malformed_artifact_claim_is_insufficient_with_or_without_file(self):
+        grant = self.grant()
+        receipt = self.owner.observe(grant, max_tests=0)
+        bad_kinds = (("artifact_sha256", "broken"), ("zip_members", [3]), ("zip_manifest", {"x": "broken"}))
+        for observed_receipt in (receipt, self.owner.observe(new_grant := self.grant())):
+            target = grant if observed_receipt == receipt else new_grant
+            for kind, expected in bad_kinds:
+                with self.subTest(kind=kind, exists=target == new_grant):
+                    result = self.owner.verify(target, observed_receipt, dict(kind=kind, subject="out.txt", expected=expected))
+                    self.assertEqual((result.verdict, result.reason), (Verdict.INSUFFICIENT, Reason.OUT_OF_SCOPE))
+
+    def test_expiry_during_seal_makes_no_anchor(self):
+        grant = self.grant()
+        snapshot = self.owner.snapshot
+        now = time.monotonic_ns()
+        calls = 0
+
+        def take(name):
+            nonlocal calls, now
+            value = snapshot(name)
+            calls += 1
+            if calls == 3:
+                now = grant.expires_ns
+            return value
+
+        # No child is needed to exercise expiration between final capture and seal.
+        with patch("pgopcore.execution_evidence.time.monotonic_ns", side_effect=lambda: now):
+            with patch.object(self.owner, "snapshot", side_effect=take):
+                with self.assertRaises(PermissionError):
+                    self.owner.observe(grant, max_tests=0)
+        self.assertEqual(calls, 3)
+        self.assertNotIn(grant.run, self.owner.anchors)
+
+    def test_expiry_mid_conjunction_invalidates_definitive_rows(self):
+        grant = self.grant()
+        receipt = self.owner.observe(grant)
+        confirm = self.owner.verify
+        now = time.monotonic_ns()
+        calls = 0
+
+        def check(*args):
+            nonlocal calls, now
+            value = confirm(*args)
+            calls += 1
+            if calls == 3:
+                self.assertEqual(value.verdict, Verdict.CONTRADICTED)
+                now = grant.expires_ns
+            return value
+
+        with patch("pgopcore.execution_evidence.time.monotonic_ns", side_effect=lambda: now):
+            with patch.object(self.owner, "verify", side_effect=check):
+                verdict, rows = self.owner.task_completion(grant, receipt, {
+                    "exit":dict(kind="exit_code",subject=None,expected=7),
+                    "file":dict(kind="file_generated",subject="out.txt",expected=True),
+                })
+        self.assertEqual(verdict, Verdict.INSUFFICIENT)
+        self.assertTrue(all(v.reason is Reason.STALE_EVIDENCE for v in rows.values()))
+
+    def test_cancel_during_input_preparation_prevents_dispatch(self):
+        import json
+        from tempfile import TemporaryFile
+        grant = self.grant()
+        cancel = Event()
+
+        def arrange():
+            cancel.set()
+            return TemporaryFile()
+
+        with patch("pgopcore.execution_evidence.TemporaryFile", side_effect=arrange):
+            receipt = self.owner.observe(grant, cancel=cancel)
+        event, = json.loads(receipt)["processes"]
+        self.assertEqual(event["state"], "not_started_cancelled")
+        self.assertNotIn("pid", event)
+        self.assertFalse((self.root / "out.txt").exists())

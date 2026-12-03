@@ -20,6 +20,15 @@ class Decision(StrEnum):
     INVALID_AGENT_RESPONSE = "INVALID_AGENT_RESPONSE"
 
 
+class WitnessStatus(StrEnum):
+    NOT_EVALUATED = "NOT_EVALUATED"
+    VALIDATED = "VALIDATED"
+    INVALID = "INVALID"
+    INCOMPLETE = "INCOMPLETE"
+    STALE = "STALE"
+    REVOKED = "REVOKED"
+
+
 class Reason(StrEnum):
     AMBIGUOUS_DECLARATION = "AMBIGUOUS_DECLARATION"
     DYNAMIC_CONSTRUCTION = "DYNAMIC_CONSTRUCTION"
@@ -73,7 +82,8 @@ class Audit:
     diagnosis: Diagnosis | None = None
 
 
-def audit(agent_verdict, verifier_verdict, *, eligible=True, reason=None, witness=None) -> Audit:
+def audit(agent_verdict, verifier_verdict, *, eligible=True, reason=None,
+          witness=WitnessStatus.NOT_EVALUATED, witness_required=True) -> Audit:
     """Report semantic errors separately from deficiencies in the submitted proof."""
     verdict = Verdict(verifier_verdict) if eligible else Verdict.INSUFFICIENT
     if agent_verdict not in tuple(Verdict):
@@ -94,8 +104,11 @@ def audit(agent_verdict, verifier_verdict, *, eligible=True, reason=None, witnes
         return Audit(verdict, Decision.AGENT_ABSTAINED_DEFINITIVE_AVAILABLE, True)
     if agent_verdict != verdict:
         return Audit(verdict, Decision.REJECTED_CONTRADICTION, True)
-    if witness is Reason.INVALID_WITNESS:
-        return Audit(verdict, Decision.INVALID_EVIDENCE, diagnosis=diagnosis(witness))
-    if witness is not None:
-        return Audit(verdict, Decision.INCOMPLETE_EVIDENCE, diagnosis=diagnosis(witness))
+    if witness is WitnessStatus.INVALID:
+        return Audit(verdict, Decision.INVALID_EVIDENCE, diagnosis=diagnosis(Reason.INVALID_WITNESS))
+    if witness in (WitnessStatus.STALE, WitnessStatus.REVOKED):
+        cause = Reason.STALE_EVIDENCE if witness is WitnessStatus.STALE else Reason.AUTHORIZATION_REVOKED
+        return Audit(verdict, Decision.STALE_EVIDENCE, diagnosis=diagnosis(cause))
+    if witness is WitnessStatus.INCOMPLETE or witness_required and witness is not WitnessStatus.VALIDATED:
+        return Audit(verdict, Decision.INCOMPLETE_EVIDENCE, diagnosis=diagnosis(Reason.INCOMPLETE_WITNESS))
     return Audit(verdict, Decision.VERIFIED)

@@ -207,15 +207,16 @@ class ExecutionAuthority:
                 raw_receipt = encode(receipt)
                 if len(raw_receipt) > MAX_RECEIPT:
                     raise ValueError("receipt byte limit")
-                self.anchors[grant.run] = digest(raw_receipt)
+                seal = digest(raw_receipt)
+                if not self._current_root() or self._status(grant) is not None:
+                    raise PermissionError("observation invalidated at seal")
+                self.anchors[grant.run] = seal
                 return raw_receipt
         finally:
             os.close(root_fd)
 
     def _launch(self, grant, root_fd, raw, args, cancel, timeout):
         command = [self.python, "-I", "-B", "-", *args]
-        if cancel is not None and cancel.is_set():
-            return dict(state="not_started_cancelled", command=command)
         st = os.stat(self.python)
         if (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_size) != self.python_identity:
             raise PermissionError("interpreter identity changed")
@@ -227,6 +228,10 @@ class ExecutionAuthority:
                 with self.lock:
                     if self._status(grant) is not None or not self._current_root():
                         raise PermissionError("execution authorization or root changed")
+                    # Dispatch is admitted at this check. A cancellation observed
+                    # later is handled by the pidfd wait path.
+                    if cancel is not None and cancel.is_set():
+                        return dict(state="not_started_cancelled", command=command)
                     child = subprocess.Popen(command, stdin=source, stdout=subprocess.DEVNULL,
                                              stderr=subprocess.DEVNULL, env=ENV,
                                              cwd=f"/proc/self/fd/{root_fd}", start_new_session=True)
@@ -298,12 +303,9 @@ class ExecutionAuthority:
         if not isinstance(claim, dict) or set(claim) != {"kind", "subject", "expected"}:
             return Result(Verdict.INSUFFICIENT, reason=Reason.OUT_OF_SCOPE)
         result = self._claim(grant, body, claim)
-        status = self._status(grant)
-        if status:
-            return Result(Verdict.INSUFFICIENT, reason=status)
-        if not self._current_root():
-            return Result(Verdict.INSUFFICIENT, reason=Reason.IDENTITY_MISMATCH)
-        return result
+        root_current = self._root_available()
+        status = self._status(grant) or (None if root_current else Reason.IDENTITY_MISMATCH)
+        return Result(Verdict.INSUFFICIENT, reason=status) if status else result
 
     def _claim(self, grant, body, claim):
         kind, subject, expected = (claim[k] for k in ("kind", "subject", "expected"))
@@ -312,6 +314,8 @@ class ExecutionAuthority:
             return _process_claim(grant, body["processes"], kind, subject, expected)
         if kind not in ("file_generated", "file_modified", "file_exists", "artifact_sha256",
                         "identical_artifacts", "zip_members", "zip_manifest"):
+            return Result(Verdict.INSUFFICIENT, reason=Reason.OUT_OF_SCOPE)
+        if not _valid_artifact_expectation(kind, expected):
             return Result(Verdict.INSUFFICIENT, reason=Reason.OUT_OF_SCOPE)
         names = subject if kind == "identical_artifacts" else [subject]
         if (type(names) is not list or len(names) != (2 if kind == "identical_artifacts" else 1)
@@ -341,8 +345,7 @@ class ExecutionAuthority:
         if not present:
             return Result(Verdict.CONTRADICTED, reason=Reason.SOURCE_UNAVAILABLE)
         if kind == "artifact_sha256":
-            return _equal(states[0]["sha256"], expected) if _digest_ok(expected) else Result(
-                Verdict.INSUFFICIENT, reason=Reason.OUT_OF_SCOPE)
+            return _equal(states[0]["sha256"], expected)
         return _zip_claim(blobs[0], kind, expected)
 
     def task_completion(self, grant, receipt, criteria):
@@ -360,7 +363,17 @@ class ExecutionAuthority:
             verdicts = {row.verdict for row in rows.values()}
             verdict = (Verdict.CONTRADICTED if Verdict.CONTRADICTED in verdicts else
                        Verdict.INSUFFICIENT if Verdict.INSUFFICIENT in verdicts else Verdict.SUPPORTED)
+            root_current = self._root_available()
+            status = self._status(grant) or (None if root_current else Reason.IDENTITY_MISMATCH)
+            if status is not None:
+                return Verdict.INSUFFICIENT, {k: Result(Verdict.INSUFFICIENT, reason=status) for k in rows}
             return verdict, rows
+
+    def _root_available(self):
+        try:
+            return self.fd is not None and self._current_root()
+        except (OSError, ValueError):
+            return False
 
 
 def _digest_ok(value):
@@ -396,13 +409,19 @@ def _process_claim(grant, events, kind, subject, expected):
     return Result(Verdict.INSUFFICIENT, reason=Reason.OBSERVATION_INCOMPLETE)
 
 
-def _zip_claim(raw, kind, expected):
+def _valid_artifact_expectation(kind, expected):
+    if kind == "artifact_sha256":
+        return _digest_ok(expected)
     if kind == "zip_members":
-        if type(expected) is not list or not all(valid_name(p) for p in expected) or len(set(expected)) != len(expected):
-            return Result(Verdict.INSUFFICIENT, reason=Reason.OUT_OF_SCOPE)
-    elif type(expected) is not dict or not all(valid_name(k) and _digest_ok(v) and k != "MANIFEST.json"
-                                              for k, v in expected.items()):
-        return Result(Verdict.INSUFFICIENT, reason=Reason.OUT_OF_SCOPE)
+        return (type(expected) is list and all(valid_name(p) for p in expected)
+                and len(set(expected)) == len(expected))
+    if kind == "zip_manifest":
+        return type(expected) is dict and all(valid_name(k) and _digest_ok(v) and k != "MANIFEST.json"
+                                              for k, v in expected.items())
+    return type(expected) is bool
+
+
+def _zip_claim(raw, kind, expected):
     try:
         with ZipFile(BytesIO(raw)) as archive:
             info = archive.infolist()
