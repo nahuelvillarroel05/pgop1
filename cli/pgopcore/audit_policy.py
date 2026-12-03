@@ -23,6 +23,7 @@ class Decision(StrEnum):
 class Reason(StrEnum):
     AMBIGUOUS_DECLARATION = "AMBIGUOUS_DECLARATION"
     DYNAMIC_CONSTRUCTION = "DYNAMIC_CONSTRUCTION"
+    AMBIGUOUS_CONSTRUCTION = "AMBIGUOUS_CONSTRUCTION"
     SOURCE_UNAVAILABLE = "SOURCE_UNAVAILABLE"
     IDENTITY_MISMATCH = "IDENTITY_MISMATCH"
     AUTHORIZATION_MISSING = "AUTHORIZATION_MISSING"
@@ -39,6 +40,7 @@ class Reason(StrEnum):
 REMEDIES = {
     Reason.AMBIGUOUS_DECLARATION: "Identify a unique declaration within the authorized scope.",
     Reason.DYNAMIC_CONSTRUCTION: "Supply a supported static binding or an authorized observation of the resolved value.",
+    Reason.AMBIGUOUS_CONSTRUCTION: "Provide a unique, unambiguous binding for the relevant field.",
     Reason.SOURCE_UNAVAILABLE: "Provide a current grant for the identified source.",
     Reason.IDENTITY_MISMATCH: "Provide evidence bound to the authorized identity and this execution.",
     Reason.AUTHORIZATION_MISSING: "Provide a valid authorization from the evidence owner.",
