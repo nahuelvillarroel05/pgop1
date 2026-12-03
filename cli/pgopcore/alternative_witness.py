@@ -23,6 +23,8 @@ def counterproof(*, path, source, source_sha256, claim, session, coverage, witne
     if (not session or len(source) > 262144 or sha256(source).hexdigest() != source_sha256
             or coverage != {path} or not witnesses or len(witnesses) > 32):
         return False
+    if not isinstance(claim, dict) or not isinstance(claim.get("scope"), str):
+        return False
     if set(claim) not in ({"kind", "scope", "form", "expr"}, {"kind", "scope", "form", "expr", "branch"}):
         return False
     if claim["kind"] != "implementation" or claim["form"] not in ("return", "raise"):

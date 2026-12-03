@@ -50,6 +50,10 @@ class AlternativeWitnessTests(unittest.TestCase):
                 self.assertFalse(self.proof(replace(self.witness, **changes)))
         self.assertFalse(self.proof(self.witness, coverage=set()))
         self.assertFalse(self.proof(self.witness, self.raw + b"def f(x):\n    return 2\n"))
+        for scope in (None, [], 42):
+            with self.subTest(scope=scope):
+                self.claim["scope"] = scope
+                self.assertFalse(self.proof(self.witness))
 
 
 class ExecutionTests(unittest.TestCase):
