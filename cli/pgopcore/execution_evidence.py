@@ -232,35 +232,46 @@ class ExecutionAuthority:
                                              cwd=f"/proc/self/fd/{root_fd}", start_new_session=True)
             except OSError as exc:
                 return dict(state="launch_failed", command=command, errno=exc.errno)
-            state = "exited"
+            stop = None
+            signal_delivered = False
+            pidfd = None
             try:
+                pidfd = os.pidfd_open(child.pid)
                 while child.poll() is None:
                     with self.lock:
                         invalidated = self._status(grant) is not None
                     if invalidated:
-                        state = "revoked_or_expired"
+                        stop = "revoked_or_expired"
                         break
                     if cancel is not None and cancel.is_set():
-                        state = "cancelled"
+                        stop = "cancelled"
                         break
                     if time.monotonic_ns() - started >= timeout * 10**9:
-                        state = "timeout"
+                        stop = "timeout"
                         break
                     try:
                         child.wait(timeout=0.02)
                     except subprocess.TimeoutExpired:
                         pass
-            finally:
-                if child.poll() is None:
+                if stop is not None and child.poll() is None:
                     try:
-                        child.send_signal(signal.SIGKILL)
+                        signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+                        signal_delivered = True
                     except ProcessLookupError:
                         pass
                     child.wait()
-            if state == "exited" and child.returncode < 0:
-                state = "interrupted"
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.wait()
+                if pidfd is not None:
+                    os.close(pidfd)
+            state = "interrupted" if child.returncode < 0 else "exited"
+            if signal_delivered and child.returncode == -signal.SIGKILL:
+                state = stop
             return dict(state=state, command=command, pid=child.pid, exit=child.returncode,
-                        started_ns=started, ended_ns=time.monotonic_ns())
+                        started_ns=started, ended_ns=time.monotonic_ns(),
+                        supervisor_signal_delivered=signal_delivered)
 
     def verify(self, grant, receipt, claim):
         with self.lock:
