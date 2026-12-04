@@ -81,6 +81,7 @@ class PersistentExecutionAuthority(ExecutionAuthority):
             self._binding = dict(machine=machine, root=list(self.identity), uid=os.geteuid())
             if initialize:
                 self._db.execute("CREATE TABLE events (seq INTEGER PRIMARY KEY, head TEXT, body BLOB)")
+                os.fsync(self._storage)
                 self._commit(dict(kind="authority", identity=self.observer, boot=self.boot,
                                   binding=self._binding))
             else:
@@ -152,7 +153,9 @@ class PersistentExecutionAuthority(ExecutionAuthority):
             raise CustodyError("custody closed")
         seq = self._seq + 1
         raw = encode(event)
-        if seq > MAX_EVENTS or len(raw) >= MAX_EVENT_BYTES:
+        pending = sum(state == "CONSUMED" for state in self._states.values())
+        pending += (event["kind"] == "consume") - (event["kind"] in ("seal", "recovered"))
+        if seq + pending > MAX_EVENTS or len(raw) >= MAX_EVENT_BYTES:
             raise CustodyError("custody limit reached")
         head = digest(bytes.fromhex(self._head) + raw)
         try:
@@ -223,9 +226,6 @@ class PersistentExecutionAuthority(ExecutionAuthority):
         return reason
 
     def _consume(self, grant):
-        # Reserve room for this run's terminal event before admitting dispatch.
-        if self._seq >= MAX_EVENTS - 2:
-            raise CustodyError("custody lacks completion capacity")
         self._commit(dict(kind="consume", run=grant.run, boot=self.boot))
 
     def _seal(self, grant, raw_receipt, seal):

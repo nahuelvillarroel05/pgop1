@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from pgopcore.execution_evidence import Reason, Verdict, digest
@@ -70,6 +71,21 @@ class Workspace(unittest.TestCase):
         with self.authority() as auth:
             self.assertEqual(auth.verify(grant, body, query).reason, Reason.AUTHORIZATION_REVOKED)
             self.assertEqual(auth.history(grant.run)["state"], "SEALED")
+
+    def test_capacity_is_reserved_for_terminal_event(self):
+        with patch("pgopcore.persistent_execution.MAX_EVENTS", 5):
+            with self.authority(initialize=True) as auth:
+                grant = self.grant(auth)
+                other = self.grant(auth)
+                original = auth._launch
+                def cannot_steal_terminal_slot(*args):
+                    with self.assertRaisesRegex(CustodyError, "custody limit"):
+                        auth.revoke(other.run)
+                    return original(*args)
+                with patch.object(auth, "_launch", cannot_steal_terminal_slot):
+                    auth.observe(grant)
+            with self.authority() as auth:
+                self.assertEqual(auth.history(grant.run)["state"], "SEALED")
 
     def test_two_supervisors_cannot_interleave(self):
         with self.authority(initialize=True):

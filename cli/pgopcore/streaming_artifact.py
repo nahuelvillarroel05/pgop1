@@ -1,5 +1,6 @@
 """Bounded, coherent acquisition of selected ext4 files and portable ZIPs."""
 from hashlib import sha256
+from io import BytesIO
 import os
 import struct
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
@@ -104,7 +105,11 @@ def directory_bounds(artifact):
     if (sig != b"PK\x05\x06" or disk or start_disk or comment or local_count != count
             or not 1 <= count <= MAX_MEMBERS or length > BLOCK or offset + length != size - 22):
         raise BadZipFile("unsupported or oversized directory")
-    return count, offset
+    directory = artifact.read_at(offset, length)
+    if directory[-20:-16] == b"PK\x06\x07":
+        raise BadZipFile("unsupported ZIP64 locator")
+    record = struct.pack("<4s4H2IH", sig, disk, start_disk, count, count, length, 0, 0)
+    return count, offset, directory + record
 
 
 def member_bytes(artifact, info, end):
@@ -151,8 +156,10 @@ def verify_zip(root, name, *, budget, expanded_budget, require_manifest=False):
     if type(expanded_budget) is not int or not 0 <= expanded_budget <= MAX_EXPANSION:
         raise ValueError("invalid expansion budget")
     with StreamingArtifact(root, name, budget=budget) as artifact:
-        count, start = directory_bounds(artifact)
-        with ZipFile(artifact.file) as archive:
+        count, start, directory = directory_bounds(artifact)
+        # Materialization takes place on only the prevalidated metadata slice.
+        # The original pinned file is used for each member below.
+        with ZipFile(BytesIO(directory)) as archive:
             entries = sorted(archive.infolist(), key=lambda member: member.header_offset)
         names = set()
         prefixes = {}
