@@ -17,6 +17,7 @@ MAX_BYTES = 1024**3
 MAX_EXPANSION = 256 * 1024**2
 MAX_MEMBERS = 4096
 MANIFEST = "MANIFEST.json"
+CENTRAL_ENTRY = struct.Struct("<4s6H3I5H2I")
 
 
 class StreamingArtifact:
@@ -66,7 +67,7 @@ class StreamingArtifact:
         self.close()
 
     def read_at(self, offset, size):
-        if not 0 <= offset <= self.identity["size"] or not 0 <= size <= BLOCK:
+        if not 0 <= size <= BLOCK or not 0 <= offset <= self.identity["size"] - size:
             raise ValueError("invalid staged read")
         self.check()
         raw = os.pread(self.file.fileno(), size, offset)
@@ -95,6 +96,27 @@ class StreamingArtifact:
         return result
 
 
+def check_directory_records(directory, count, start):
+    """Walk the bounded metadata slice before any per-entry materialization."""
+    position = 0
+    for _ in range(count):
+        if position + CENTRAL_ENTRY.size > len(directory):
+            raise BadZipFile("truncated central directory record")
+        (signature, made_by, needed, flags, method, _, _, _, compressed,
+         size, name_len, extra_len, comment_len, disk, _, _, local_offset) = (
+            CENTRAL_ENTRY.unpack_from(directory, position))
+        if (signature != b"PK\x01\x02" or disk or extra_len or not name_len
+                or flags & ~0x800 or method not in (ZIP_STORED, ZIP_DEFLATED)
+                or size == 0xFFFFFFFF or compressed == 0xFFFFFFFF
+                or local_offset + 30 > start
+                or (made_by & 0xFF) > 63 or needed > 63):
+            raise BadZipFile("unsupported central directory record")
+        position += CENTRAL_ENTRY.size + name_len + comment_len
+        if position > len(directory):
+            raise BadZipFile("truncated central directory fields")
+    if position != len(directory):
+        raise BadZipFile("central directory record count differs")
+
 def directory_bounds(artifact):
     # Restrict this profile to single-disk, non-ZIP64 archives without comments.
     size = artifact.identity["size"]
@@ -108,6 +130,7 @@ def directory_bounds(artifact):
     directory = artifact.read_at(offset, length)
     if directory[-20:-16] == b"PK\x06\x07":
         raise BadZipFile("unsupported ZIP64 locator")
+    check_directory_records(directory, count, offset)
     record = struct.pack("<4s4H2IH", sig, disk, start_disk, count, count, length, 0, 0)
     return count, offset, directory + record
 
