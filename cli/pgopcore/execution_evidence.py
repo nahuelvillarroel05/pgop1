@@ -175,7 +175,7 @@ class ExecutionAuthority:
                 raise PermissionError("inactive or consumed execution grant")
             if not self._current_root():
                 raise PermissionError("workspace identity changed")
-            self.claimed.add(grant.run)
+            self._consume(grant)
             root_fd = os.dup(self.fd)
         try:
             with self.lock:
@@ -210,10 +210,16 @@ class ExecutionAuthority:
                 seal = digest(raw_receipt)
                 if not self._current_root() or self._status(grant) is not None:
                     raise PermissionError("observation invalidated at seal")
-                self.anchors[grant.run] = seal
+                self._seal(grant, raw_receipt, seal)
                 return raw_receipt
         finally:
             os.close(root_fd)
+
+    def _consume(self, grant):
+        self.claimed.add(grant.run)
+
+    def _seal(self, grant, raw_receipt, seal):
+        self.anchors[grant.run] = seal
 
     def _launch(self, grant, root_fd, raw, args, cancel, timeout):
         command = [self.python, "-I", "-B", "-", *args]
