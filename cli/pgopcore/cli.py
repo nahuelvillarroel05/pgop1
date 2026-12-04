@@ -68,6 +68,14 @@ def parser():
     agent.add_argument("--root", help="Directorio inicial del espacio registrado.")
     from .backend_options import add_backend_option
     add_backend_option(agent)
+    for name, label, inputs in (
+        ("verify-completion", "Verificá un informe cooperativo de finalización.", ("plan", "evidence", "declaration")),
+        ("check-counterproof", "Comprobá un testigo alternativo de código fuente.", ("scope", "witness")),
+    ):
+        sub = commands.add_parser(name, help=label, allow_abbrev=False)
+        sub.add_argument("--root", required=True)
+        for field in inputs:
+            sub.add_argument("--" + field, required=True)
     init = commands.add_parser("init", help="Creá un espacio de trabajo local.", allow_abbrev=False)
     init.add_argument("root", nargs="?", default=".", metavar="RAÍZ",
                       help="Carpeta actual si se omite. También admite rutas relativas y absolutas NTFS.")
@@ -502,6 +510,21 @@ def main(argv=None):
         payload = result(command, "USAGE_ERROR", {"message": "Uso inválido. Consultá pgop --help."})
         return emit(payload, as_json, 2)
 
+    if command in ("verify-completion", "check-counterproof") and not args.version:
+        from . import completion
+
+        try:
+            if command == "verify-completion":
+                raw = [completion.read_input(p) for p in (args.plan, args.evidence, args.declaration)]
+                payload = completion.verify(args.root, *raw)
+            else:
+                raw = [completion.read_input(p) for p in (args.scope, args.witness)]
+                payload = completion.verify_counterproof(args.root, *raw)
+        except (OSError, ValueError, RecursionError) as error:
+            write_json({"status": "INVALID_INPUT", "error": str(error)})
+            return 2
+        write_json(payload)
+        return 0
     if command == "context" and not args.version:
         from . import context_local
 
