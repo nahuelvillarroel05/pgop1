@@ -1,3 +1,11 @@
+# PGOPCore 0.1.0a13.dev19+pgop018.v003
+
+Esta rama distribuye una revisión experimental para pilotos con un operador y agentes cooperativos. La etiqueta fija el código del verificador en `78e6914d1cd7f7df397aa995c950d6200fe9db15`. Dev15 sigue siendo la candidata principal acreditada en Linux. La calificación avanzada de seguridad está suspendida.
+
+El operador define el plan, observa la ejecución y conserva los artefactos. `pgop verify-completion --help` describe cómo contrastar la declaración con esas observaciones. El informe puede acreditar o contradecir una afirmación, o dejarla en `UNKNOWN` por falta de evidencia. `pgop check-counterproof --help` describe los testigos alternativos que admite esta revisión. La cobertura estructural demostrada se limita a la gramática calificada de Python. Para TypeScript y JavaScript, el alcance comprende pruebas observadas, archivos, hashes y criterios de finalización apoyados por el operador.
+
+El wheel experimental verificado usa CPython 3.14 en Ubuntu Linux x86-64 y ext4. Su SHA-256 es `f46d06fcab46f3b2d330d3840ab22491ff96ea9e0ebf4ce55b57d364dc256014`. La comparación de calidad de productos desarrollados con esta herramienta requiere una evaluación independiente.
+
 # PGOPCore · candidata local 0.1.0a13.dev1
 
 Esta rama añade recuperación individual desde Informes con la tecla R, traslado de referencias y admisión de código en monorrepos. La instalación de la candidata y sus perfiles están en [Desarrollo y pruebas](docs/DEVELOPMENT.md). [Contrato de referencias](docs/CONTEXT_REFERENCES.md).
