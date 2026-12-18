@@ -29,8 +29,8 @@
     },
     {
       "path": "NOTICE",
-      "bytes": 772,
-      "sha256": "3c988b417e2dc03df53e5bd21665267415801c049fda07d34fac13e784e24018"
+      "bytes": 1031,
+      "sha256": "d8bfb519a28c8fe8b22082379fd0dd3b89cd09c8fa83bf7242f29f6033156e8b"
     },
     {
       "path": "PUBLIC_PROFILE_MANIFEST.json",
@@ -39,8 +39,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 3687,
-      "sha256": "f8358c911a82cc9240d48d6d0af055dec9194ae4573c3bf61f1629de4b3d2a8d"
+      "bytes": 3914,
+      "sha256": "c9905e932eba18d8a3c3ee9dc04cc535c235e27a0ba88db4a26284940e1df653"
     },
     {
       "path": "RELEASE_RECEIPT.json",
@@ -214,8 +214,8 @@
     },
     {
       "path": "docs/AUDIT.md",
-      "bytes": 9988,
-      "sha256": "a4de0338ed72ab8acb17bd1fce4b8e94422d67745422b08f785887b69228aa02"
+      "bytes": 10563,
+      "sha256": "39ff37e12072673f57bb6b6624bc771ed006476ed0991aa7d4cec6ce2d16ec3a"
     },
     {
       "path": "docs/CLI.md",
@@ -249,8 +249,8 @@
     },
     {
       "path": "docs/PROVENANCE.md",
-      "bytes": 5102,
-      "sha256": "3e6457c8b5d8867a7d888d259e1a6250fbf03c56bc82ee826f4c7d212fcb8632"
+      "bytes": 5859,
+      "sha256": "e9b0d1f3f49ab439dc0e84ce0fde677e4b013cb4246be6fafc3ba61c6a265d27"
     },
     {
       "path": "docs/TOOLS.md",
@@ -266,6 +266,11 @@
       "path": "docs/WORKSPACE_CONTRACT.md",
       "bytes": 11785,
       "sha256": "871256a76ef5736dbc0f504d0905998d9d12f938e3bfdfc427a90da0b9b0de2a"
+    },
+    {
+      "path": "docs/assets/e2b-for-startups.svg",
+      "bytes": 6638,
+      "sha256": "3c9f71500e44987e76666d3835e483871278398de61770355dfd01a40f3ad73e"
     },
     {
       "path": "examples/engineering-synthetic/README.md",
@@ -284,8 +289,8 @@
     },
     {
       "path": "manifests/SOURCE_PROVENANCE.json",
-      "bytes": 30794,
-      "sha256": "6f70e1efbdf04fcf6b5bb0120e23771eda0eb3c858a0d8e9e04b998051aee0cc"
+      "bytes": 31640,
+      "sha256": "2514263f2dce43d7dc12490f01f8536990fb34f7dbde289be9be99833ca6cae8"
     },
     {
       "path": "pg_i7_mcp/__init__.py",

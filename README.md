@@ -30,4 +30,10 @@ Context Engine Local usa consentimiento del operador y revalida por archivo en e
 
 La [demo histórica](docs/DEMO.md) conserva sus requisitos, anclas y resultados. La rama [experiment](https://github.com/nahuelvillarroel05/pgop1/tree/experiment) conserva el motor experimental y describe la evolución del panel. El [recibo de versión](RELEASE_RECEIPT.json) fija el origen de compilación y los bytes distribuidos. La [auditoría R2 para wheels aprobadas](docs/AUDIT.md#r2-con-wheels-aprobadas) verifica el commit, el árbol y la copia de la entrega con anclas externas.
 
+## Infrastructure Support
+
+[![E2B for Startups](docs/assets/e2b-for-startups.svg)](https://e2b.dev/startups)
+
+PGOPCore forma parte de E2B for Startups y recibe acceso al plan Professional de E2B como apoyo de infraestructura.
+
 [Sitio oficial](https://pgopcore.com/) · [Repositorio](https://github.com/nahuelvillarroel05/pgop1) · [Arquitectura](docs/ARCHITECTURE.md) · [Procedencia y avisos](docs/PROVENANCE.md) · [Apache-2.0 del núcleo](LICENSE)

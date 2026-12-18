@@ -142,3 +142,13 @@ expone `--contract historical-r1` explícito, pero no vuelve compatible con R1 u
 candidato que tenga otro grafo. No borres refs u objetos del clon moderno para
 ocultar el fallo. R1 conserva `--expected-inventory` y su revisión de todos los
 objetos; sus evidencias anteriores pertenecen exclusivamente a su distribución.
+
+## Revisión documental de E2B
+
+El plan v002 identifica el commit histórico de la distribución. Para auditar
+esta revisión con el mismo contrato de wheels, usá las anclas originales
+`ANCLAS.json` y los valores `commit` y `tree` del recibo externo
+`DOCUMENTARY_PIN.json` de la revisión en lugar de los dos identificadores
+históricos. El recibo de compilación y las wheels se conservan intactos.
+El manifiesto público cubre también el [distintivo de E2B](PROVENANCE.md#distintivo-de-e2b-for-startups).
+Compará su SHA-256 por separado con el archivo del kit oficial.

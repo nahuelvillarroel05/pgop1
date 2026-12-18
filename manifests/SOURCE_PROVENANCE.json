@@ -222,7 +222,7 @@
       "license": "Apache-2.0"
     }
   ],
-  "new_files": "Other admitted source, documentation and controlled fixtures retain their Apache-2.0 scope; see publication_additions for the separately licensed offline kit.",
+  "new_files": "Other admitted source, documentation and controlled fixtures retain their Apache-2.0 scope; see publication_additions for the separately licensed offline kit. The E2B badge is a third-party asset listed separately in publication_additions.",
   "excluded": "Private archives, source bodies outside pinned selections, stores, transcripts, model data and historical Git excluded. Legacy producer dependencies and RUN013 runner excluded; legacy profile unavailable. Git Governance E1 adapter unavailable: not admitted in the specified candidates.",
   "adaptations": [
     {
@@ -339,8 +339,8 @@
       "source_path": "NOTICE",
       "source_oid": "4a6bf693d52193ccd3273af4cf59964488b329df",
       "source_sha256": "48973e91f0616bd1aa1412adf845dd49f98e694b34544424216dc55a64f48d8c",
-      "current_sha256": "3c988b417e2dc03df53e5bd21665267415801c049fda07d34fac13e784e24018",
-      "transformation": "Publication documentation or notice; runtime unchanged",
+      "current_sha256": "d8bfb519a28c8fe8b22082379fd0dd3b89cd09c8fa83bf7242f29f6033156e8b",
+      "transformation": "Publication documentation or notice; runtime unchanged; Separate the E2B badge from the Apache-2.0 core",
       "license": "Apache-2.0",
       "previous_provenance": {
         "path": "NOTICE",
@@ -394,8 +394,8 @@
       "source_path": "docs/PROVENANCE.md",
       "source_oid": "d97a96f59c0c05fa6f11790772f91294deed4c7b",
       "source_sha256": "2df8accd313e7011930b7b117d6a5ef8007a1e76d46af1b68945c5a726b3deb9",
-      "current_sha256": "3e6457c8b5d8867a7d888d259e1a6250fbf03c56bc82ee826f4c7d212fcb8632",
-      "transformation": "Publication documentation or notice; runtime unchanged",
+      "current_sha256": "e9b0d1f3f49ab439dc0e84ce0fde677e4b013cb4246be6fafc3ba61c6a265d27",
+      "transformation": "Publication documentation or notice; runtime unchanged; Document the source and permitted display of the E2B badge",
       "license": "Apache-2.0"
     },
     {
@@ -416,8 +416,8 @@
       "source_path": "README.md",
       "source_oid": "f969743caa1338db36f5dde9ea5fb17e183d6b86",
       "source_sha256": "da18af55da84f7620be77317add935aa619abc86d0a8b4960b4184ca1450284a",
-      "current_sha256": "f8358c911a82cc9240d48d6d0af055dec9194ae4573c3bf61f1629de4b3d2a8d",
-      "transformation": "Versioned distribution audit or documentation binding for a12.post3",
+      "current_sha256": "c9905e932eba18d8a3c3ee9dc04cc535c235e27a0ba88db4a26284940e1df653",
+      "transformation": "Versioned distribution audit or documentation binding for a12.post3; Acknowledge E2B infrastructure support and link the participant badge",
       "license": "Apache-2.0",
       "previous_provenance": {
         "path": "README.md",
@@ -438,8 +438,8 @@
       "source_path": "docs/AUDIT.md",
       "source_oid": "69acc2ab9d4940854c22d7a6ff6c588dc3e67053",
       "source_sha256": "91f0ca6cbee4c080046520b900ac201f841d21eaf9820b91a149f1ba672b6f8d",
-      "current_sha256": "a4de0338ed72ab8acb17bd1fce4b8e94422d67745422b08f785887b69228aa02",
-      "transformation": "Versioned distribution audit or documentation binding for a12.post3",
+      "current_sha256": "39ff37e12072673f57bb6b6624bc771ed006476ed0991aa7d4cec6ce2d16ec3a",
+      "transformation": "Versioned distribution audit or documentation binding for a12.post3; Distinguish the documentary pin from the original wheel pins",
       "license": "Apache-2.0"
     },
     {
@@ -534,6 +534,14 @@
       "member_pins": "ANCLAS match the distribution manifest plus its own pinned hash",
       "license_scope": "Core and kit scripts Apache-2.0. Presentation wheels retain their own licenses.",
       "presentation_license_ledger": "releases/windows/0.1.0a12.post3/PRESENTATION_DEPENDENCIES.json"
+    },
+    "docs/assets/e2b-for-startups.svg": {
+      "source_url": "https://drive.google.com/drive/folders/1hXD5HIJj2bQ-LAiyNuSGQwR1MI2Zjctm",
+      "source_file": "startup_badge-nameplate-orange.svg",
+      "source_sha256": "3c9f71500e44987e76666d3835e483871278398de61770355dfd01a40f3ad73e",
+      "transformation": "IDENTICAL_BYTES",
+      "license_scope": "E2B program badge. Participant display with a link to the program. Excluded from the Apache-2.0 core license.",
+      "link": "https://e2b.dev/startups"
     }
   },
   "release_audit_wheels_v1": {

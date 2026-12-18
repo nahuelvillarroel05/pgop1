@@ -12,3 +12,8 @@ The Windows presentation kit contains separately licensed third-party wheels.
 See its PRESENTATION_DEPENDENCIES.json and licenses/ directory. The historical
 NOTICE embedded in the pinned PGOPCore wheel describes the core distribution.
 The third-party wheels retain their own notices and license terms.
+
+The E2B for Startups badge (docs/assets/e2b-for-startups.svg) is a
+third-party brand asset. It is displayed under E2B's participant guidance
+and is excluded from the Apache-2.0 license of this project. See
+docs/PROVENANCE.md for its source and intended use.

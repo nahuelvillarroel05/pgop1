@@ -76,3 +76,16 @@ bajo BSD-2-Clause y typing_extensions bajo PSF-2.0. El inventario enlaza cada
 wheel con su versión, SHA-256 y avisos. Los avisos del kit retienen sus bytes
 originales. [Inventario](../releases/windows/0.1.0a12.post3/PRESENTATION_DEPENDENCIES.json)
 · [Licencias](../releases/windows/0.1.0a12.post3/licenses/)
+
+## Distintivo de E2B for Startups
+
+El [distintivo](assets/e2b-for-startups.svg) reproduce sin cambios el archivo
+`startup_badge-nameplate-orange.svg` del [kit de E2B](https://drive.google.com/drive/folders/1hXD5HIJj2bQ-LAiyNuSGQwR1MI2Zjctm).
+Su SHA-256 es `3c9f71500e44987e76666d3835e483871278398de61770355dfd01a40f3ad73e`.
+
+Las instrucciones de E2B para participantes permiten mostrar el distintivo
+en la web o página del proyecto con un enlace a [E2B for Startups](https://e2b.dev/startups).
+PGOPCore lo usa para reconocer el apoyo de infraestructura del programa.
+El distintivo queda fuera de la licencia Apache-2.0 del núcleo. Esta mención
+no acredita una certificación, inversión, alianza comercial ni integración
+técnica con E2B.
